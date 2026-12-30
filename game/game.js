@@ -67,15 +67,17 @@ function layout() {
   clouds = [[.12, .13, 1.2], [.5, .08, .8], [.8, .24, 1]].map(([x, y, z]) => ({ x: x * W, y: y * H, z: z * 1.5 * U }));
   document.documentElement.style.cursor = Art.cursor(set.look);
 }
-const SIZE = 2.2;               // letter height = 140 * SIZE on a 1080 screen
+const SIZE = 2.7;               // calm letter size: height = 140 * SIZE on a 1080 screen
+const room = () => Math.round(6 + 74 * wild() ** 1.6);        // letters allowed at once: six when calm, eighty at full chaos
+const size = () => SIZE * (6 / room()) ** .4;                 // more letters means smaller ones, so they always fill the screen
 const wild = () => set.chaos / 10;  // 0 is calm, 1 is everything at once
 let items = [], stars = [], visitor = null, turn = null, now = 0, latest = null;
 const glyphScale = z => Math.ceil(z * U * dpr * 4) / 4;
 
 function freeSpot() {
-  const mx = 190 * U, my = 230 * U; let best, far = -1;
-  for (let i = 0; i < 16; i++) {
-    const x = mx + Math.random() * (W - 2 * mx), y = my + Math.random() * (H - 2 * my - 90 * U);
+  const z = size() * U, mx = 72 * z, top = 88 * z, low = 88 * z + 90 * U * (1 - wild()); let best, far = -1;
+  for (let i = 0; i < 16 + items.length; i++) {
+    const x = mx + Math.random() * (W - 2 * mx), y = top + Math.random() * (H - top - low);
     const d = Math.min(1e9, ...items.filter(o => !o.bye).map(o => Math.hypot(o.x - x, o.y - y)));
     if (d > far) { far = d; best = [x, y]; }
   }
@@ -85,17 +87,16 @@ let recent = [];
 function add(ch, o = {}) {
   const col = pick(LOOKS[set.look].colors.filter(c => !recent.includes(c))); recent = [col, ...recent].slice(0, 4);
   const [x, y] = o.x === undefined ? freeSpot() : [o.x, o.y];
-  const it = { ch, col, x, y, z: SIZE * (1 - .35 * wild()), born: now, life: 7, tilt: (Math.random() - .5) * (.22 + .6 * wild()), blink: now + 1 + Math.random() * 3, ...o };
+  const it = { ch, col, x, y, z: size(), born: now, life: 7, tilt: (Math.random() - .5) * (.22 + .6 * wild()), blink: now + 1 + Math.random() * 3, ...o };
   items.push(it); latest = it;
   const live = items.filter(i => !i.bye && !i.keep);
-  const room = Math.round(6 + 74 * wild() ** 1.6);  // six at once when calm, eighty at full chaos
-  if (live.length > room) live[0].bye = now;
+  if (live.length > room()) live[0].bye = now;
   return it;
 }
 const clearStage = () => items.forEach(i => { i.bye ||= now; });
 
 function burst(x, y) {
-  if (stars.length > 24 + 60 * wild()) return;
+  if (stars.length > 24) return;
   for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283 + Math.random() * .5; stars.push({ x, y, vx: Math.cos(a) * 230 * U, vy: Math.sin(a) * 230 * U - 90 * U, col: LOOKS[set.look].colors[i], z: .45 + Math.random() * .4, born: now, r: Math.random() * 6 }); }
 }
 
@@ -106,8 +107,8 @@ function startTurn(n) {
 }
 function show(n, x = W * .3, yay) {
   const y = H * .42;
-  if (n === 10) { add('1', { x: x - 125 * U, y, life: 9, keep: true, tilt: 0 }); add('0', { x: x + 125 * U, y, life: 9, keep: true, tilt: 0 }); }
-  else add(String(n), { x, y, z: 3, life: 9, keep: true, tilt: 0 });
+  if (n === 10) { add('1', { x: x - 145 * U, y, life: 9, keep: true, tilt: 0 }); add('0', { x: x + 145 * U, y, life: 9, keep: true, tilt: 0 }); }
+  else add(String(n), { x, y, z: 3.4, life: 9, keep: true, tilt: 0 });
   const per = n > 5 ? 5 : n, gap = 92 * U;
   for (let i = 0; i < n; i++) items.push({ ch: 'star', col: LOOKS[set.look].colors[1], plain: true, keep: true, z: .6, born: now + .25 + i * .12, life: 9, tilt: 0, blink: 1e9,
     x: x + ((i % per) - ((i < 5 ? per : n - 5) - 1) / 2) * gap, y: y + (300 + (i / 5 | 0) * 92) * U });
@@ -121,15 +122,24 @@ function finishTurn(byKey) {
 
 /* ---------- keys and mouse ---------- */
 let queue = [], nextOut = 0, smashes = 0, nextVisit = 14, visitAfter = 18, started = false;
+// Keys less than a second apart are one string of smashing. Only its first number counts (spoken, or
+// starting a turn); after that the voice stays quiet until the keys have been still for a second.
+let lastKey = -9, counted = false;
+const still = () => performance.now() / 1000 - lastKey > 1;
 function smash(ch) {
   started = true; smashes++;
+  if (still()) counted = false;
+  lastKey = performance.now() / 1000;
+  const first = !!WORDS[ch] && !counted; if (first) counted = true;
   if (turn) {                                      // during a turn other keys only sparkle, so the number stays the focus
-    if (ch === String(turn.n + 1) || (turn.n === 9 && ch === '0')) return finishTurn(true);
-    if (ch >= '1' && ch <= '9') return startTurn(+ch);
+    if (first && (ch === String(turn.n + 1) || (turn.n === 9 && ch === '0'))) return finishTurn(true);
+    if (first && ch >= '1') return startTurn(+ch);
     if (wild() <= .5 && now > nextOut) { burst(W * (.15 + Math.random() * .7), H * .85); nextOut = now + .5; }
     if (wild() <= .5) return;
+  } else if (first) {
+    if (set.voice === 'turns' && ch >= '1') { queue = []; return startTurn(+ch); }
+    if (set.voice !== 'off') { say(WORDS[ch] + '!', true); queue = [ch, ...queue].slice(0, wild() === 1 ? 1e9 : 2 + 20 * wild() ** 2); nextOut = now; return; }   // seen and heard together
   }
-  if (set.voice === 'turns' && ch >= '1' && ch <= '9') { queue = []; return startTurn(+ch); }
   // calm: a whole-palm smash becomes a few letters. Full chaos: every single key shows up
   if (wild() === 1 || queue.length < 2 + 20 * wild() ** 2) queue.push(ch);
 }
@@ -138,9 +148,7 @@ function release() {
     const ch = queue.shift(), calm = 1 - wild();
     nextOut = calm ? now + (items.filter(i => !i.bye).length < 4 ? .16 : .5) * calm ** 1.5 : 0;   // calm settles to two letters a second
     if (items.some(i => i.title)) items.forEach((i, k) => { if (i.title) i.bye ||= now + k * .03; });
-    const it = add(ch); note(ch.length > 1 ? SHAPES.indexOf(ch) : ch.charCodeAt(0));
-    if (wild() > .6) burst(it.x, it.y);
-    if (!visitor && WORDS[ch]) say(WORDS[ch] + '!');      // only numbers are spoken
+    add(ch); note(ch.length > 1 ? SHAPES.indexOf(ch) : ch.charCodeAt(0));
   }
 }
 addEventListener('keydown', e => {
@@ -227,16 +235,16 @@ function drawStars(dt) {
 }
 function drawGhost() {                              // dotted outline of the number that comes next
   if (!turn || now < turn.at) return;
-  const n = turn.n + 1, z = (n === 10 ? SIZE : 3) * U * (1 + Math.sin(now * 2.4) * .02);
+  const n = turn.n + 1, z = (n === 10 ? SIZE : 3.4) * U * (1 + Math.sin(now * 2.4) * .02);
   ctx.save(); ctx.globalAlpha = Math.min(1, now - turn.at) * .75; ctx.strokeStyle = set.look === 'bedtime' ? '#dfe8f5' : LOOKS[set.look].ink;
   ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.setLineDash([1, 13]);
-  String(n).split('').forEach((ch, i, all) => { ctx.save(); ctx.translate(W * .7 + (i - (all.length - 1) / 2) * 250 * U, H * .42); ctx.scale(z, z); ctx.translate(-50, -70); ctx.stroke(new Path2D(Art.glyphOf(ch)[0])); ctx.restore(); });
+  String(n).split('').forEach((ch, i, all) => { ctx.save(); ctx.translate(W * .7 + (i - (all.length - 1) / 2) * 290 * U, H * .42); ctx.scale(z, z); ctx.translate(-50, -70); ctx.stroke(new Path2D(Art.glyphOf(ch)[0])); ctx.restore(); });
   ctx.restore();
 }
 function step(dt) {
   now += dt;
   if (turn?.flip && now > turn.at) { const n = turn.n; turn = { n, at: now, reveal: now + 5 }; items.forEach(i => { if (!i.bye) { i.tx = i.x - W * .4; } }); }
-  if (turn && now > turn.reveal) finishTurn(false);
+  if (turn && now > turn.reveal && (still() || now > turn.reveal + 5)) finishTurn(false);   // let the smashing settle first
   if (!turn || wild() > .5) release();
   if (set.visitors === 'on' && !visitor && !turn && smashes >= nextVisit && now > visitAfter) visit(VISITS[visitNo++ % 4]);
 }
@@ -262,7 +270,7 @@ function title() {
 /* ---------- menu ---------- */
 const HINT = {
   off: 'Nothing is spoken.',
-  say: 'Press a number and the game says it.',
+  say: 'Press a number and the game says it. While keys are being smashed, it only says the first one.',
   turns: 'Press 1: the game says "one", leaves about five seconds for "two", then says it too.',
 };
 let idle;
