@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Baby Smash</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="stage" aria-label="Baby Smash play area"></canvas>
+
+<div id="menu" hidden>
+  <div class="card" role="dialog" aria-label="Menu">
+    <canvas id="logo" width="1040" height="190" role="img" aria-label="Baby Smash"></canvas>
+    <div class="chaos">
+      <div class="track"><canvas id="strip" width="1360" height="184"></canvas><input id="chaos" type="range" min="0" max="10" step="1" aria-label="Chaos"></div>
+      <p><b>Chaos</b><span id="chaosWord"></span></p>
+    </div>
+    <div id="looks" class="looks" role="group" aria-label="Look"></div>
+    <div class="row"><span>Voice</span><div class="seg" data-key="voice">
+      <button data-v="off">Off</button><button data-v="say">Say numbers</button><button data-v="turns">Take turns</button></div></div>
+    <div class="row" id="speakers"><span>Who talks</span><div class="seg" data-key="speaker">
+      <button data-v="emma">Emma</button><button data-v="ava">Ava</button><button data-v="ana">Ana, a child</button></div></div>
+    <p id="voiceHint"></p>
+    <div class="row"><span>Sound</span><div class="seg" data-key="sound">
+      <button data-v="off">Off</button><button data-v="quiet">Quiet</button><button data-v="normal">Normal</button></div></div>
+    <div class="row"><span>Surprise visitors</span><div class="seg" data-key="visitors">
+      <button data-v="off">Off</button><button data-v="on">Now and then</button></div></div>
+    <div class="foot"><button id="back">Keep playing</button><button id="quit">Quit</button></div>
+  </div>
+</div>
+<script src="art.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

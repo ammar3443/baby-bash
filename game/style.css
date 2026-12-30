@@ -1,0 +1,40 @@
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:#a9def2;user-select:none;-webkit-user-select:none;touch-action:none}
+#stage{position:fixed;inset:0;width:100%;height:100%;display:block}
+[hidden]{display:none!important}
+
+#menu{position:fixed;inset:0;display:grid;place-items:center;background:rgba(42,29,58,.42);
+  font:650 19px/1.35 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;color:var(--ink);
+  --ink:#2a1d3a;--card:#ffd257;--deep:#f5b52e;--white:#fffdf7;--go:#2fb5a0;--stop:#ff5a4d}
+/* the menu is a chunky yellow toy: one thick slab, with a darker underside instead of a soft shadow */
+.card{width:min(780px,94vw);max-height:97vh;overflow:auto;background:var(--card);border:6px solid var(--ink);
+  border-radius:44px 44px 34px 34px;padding:16px 40px 30px;box-shadow:inset 0 -14px 0 var(--deep),0 12px 0 var(--ink)}
+.card::-webkit-scrollbar{display:none}
+#logo{display:block;width:min(430px,100%);margin:0 auto 6px}
+
+.track{position:relative;border:5px solid var(--ink);border-radius:50px;background:#bfe8f5;overflow:hidden}
+#strip{display:block;width:100%;height:auto}
+#chaos{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:inherit;margin:0}
+.track:focus-within{outline:4px solid var(--white);outline-offset:2px}
+.chaos p{display:flex;justify-content:space-between;gap:16px;margin:6px 10px 16px}
+
+.looks{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:16px}
+.looks button{padding:0;overflow:hidden;border-radius:16px;display:block}
+.looks canvas{display:block;width:100%;aspect-ratio:4/2.7;object-fit:cover}
+.looks span{display:block;padding:4px 0 6px;font-size:17px}
+
+button{font:inherit;color:inherit;border:4px solid var(--ink);background:var(--white);cursor:inherit}
+button:focus-visible{outline:4px solid #3f7df0;outline-offset:2px}
+button[aria-pressed=true]{background:var(--ink);color:var(--white)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:10px;flex-wrap:wrap}
+.seg{display:flex}
+.seg button{min-height:46px;padding:0 18px;margin-left:-4px}
+.seg button:first-child{border-radius:23px 0 0 23px;margin-left:0}
+.seg button:last-child{border-radius:0 23px 23px 0}
+#voiceHint{font-weight:450;font-size:16px;margin-top:6px}
+.foot{display:flex;gap:16px;margin-top:20px}
+.foot button{min-height:62px;border-radius:31px;font-size:22px;flex:1;box-shadow:inset 0 -7px 0 rgba(42,29,58,.2)}
+.foot button:active{box-shadow:none;transform:translateY(3px)}
+#back{background:var(--go);color:#0b2723;flex:2}
+#quit{background:var(--stop);color:#2a0d10}
+@media(max-width:620px){.looks{grid-template-columns:repeat(2,1fr)}.card{padding:16px}}
