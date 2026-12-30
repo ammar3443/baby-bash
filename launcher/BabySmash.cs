@@ -1,6 +1,7 @@
 // Baby Smash launcher: opens the game full screen in Edge and keeps small hands inside it.
 // Only letters, numbers, space and Escape reach Windows. Every other key is swallowed and
-// turned into a harmless F20, which the game shows as a friendly shape.
+// turned into a harmless F20, which the game shows as a friendly shape. The mouse cannot leave the
+// game's screen, so something else can safely play on a second one.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -16,12 +17,15 @@ using System.Windows.Forms;
 
 static class BabySmash
 {
-    const int WH_KEYBOARD_LL = 13, WM_KEYDOWN = 0x100, WM_SYSKEYDOWN = 0x104;
+    const int WH_KEYBOARD_LL = 13, WH_MOUSE_LL = 14, WM_MOUSEMOVE = 0x200, WM_KEYDOWN = 0x100, WM_SYSKEYDOWN = 0x104;
     const int VK_ESCAPE = 0x1B, VK_SPACE = 0x20, VK_F20 = 0x83;
     static readonly IntPtr OURS = new IntPtr(0x42534D);      // marks the F20 presses we send ourselves
     static readonly IntPtr TOPMOST = new IntPtr(-1);
 
-    static HookProc hookProc = OnKey;                        // kept alive for the whole run
+    static HookProc keyProc = OnKey, mouseProc = OnMouse;    // kept alive for the whole run
+    static volatile bool locked, finished;
+    static Rectangle area;                                   // the game's screen
+    static readonly List<Form> covers = new List<Form>();
     static readonly HashSet<int> down = new HashSet<int>();
     static Process edge;
     static IntPtr game = IntPtr.Zero;
@@ -48,21 +52,20 @@ static class BabySmash
             Directory.CreateDirectory(Path.Combine(folder, "data"));
             if (File.Exists(settingsFile)) saved = File.ReadAllText(settingsFile).Trim();
             if (!Regex.IsMatch(saved, "^[a-z0-9=&]*$")) saved = "";
+            area = Screen.PrimaryScreen.Bounds;
 
-            IntPtr hook = IntPtr.Zero;
             var keys = new StickyKeys();
             try
             {
-                hook = SetWindowsHookEx(WH_KEYBOARD_LL, hookProc, GetModuleHandle(null), 0);
-                if (hook == IntPtr.Zero) { MessageBox.Show("The keyboard could not be locked, so the game did not start.", "Baby Smash"); return; }
+                if (!Lock()) { MessageBox.Show("The keyboard could not be locked, so the game did not start.", "Baby Smash"); return; }
                 keys.Off();
-                CoverOtherScreens();
-                Rectangle s = Screen.PrimaryScreen.Bounds;
+                MakeCovers();
+                ShowCovers();
                 edge = Process.Start(new ProcessStartInfo(exe,
                     "--kiosk \"" + new Uri(page).AbsoluteUri + "#" + saved + "\" --edge-kiosk-type=fullscreen --kiosk-idle-timeout-minutes=0" +
                     " --user-data-dir=\"" + Path.Combine(folder, "data", "edge") + "\" --no-first-run --no-default-browser-check --disable-background-mode" +
                     " --disable-pinch --overscroll-history-navigation=0 --autoplay-policy=no-user-gesture-required" +
-                    " --window-position=" + s.X + "," + s.Y) { UseShellExecute = false });
+                    " --window-position=" + area.X + "," + area.Y) { UseShellExecute = false });
                 app = new ApplicationContext();
                 var watch = new System.Windows.Forms.Timer { Interval = 200 };
                 watch.Tick += delegate { Watch(); };
@@ -71,7 +74,7 @@ static class BabySmash
             }
             finally
             {
-                if (hook != IntPtr.Zero) UnhookWindowsHookEx(hook);
+                finished = true;                             // from here on every key and click passes through again
                 keys.Restore();
                 ClipCursor(IntPtr.Zero);
                 try { if (edge != null && !edge.HasExited) { if (game != IntPtr.Zero) PostMessage(game, 0x10, IntPtr.Zero, IntPtr.Zero); if (!edge.WaitForExit(2500)) edge.Kill(); } } catch { }
@@ -91,12 +94,41 @@ static class BabySmash
         return null;
     }
 
-    // ---- keyboard ----
+    // ---- keyboard and mouse ----
+    // The hooks get a thread of their own, so nothing else the launcher does can slow the mouse down.
+    // Windows removes them when the program ends.
+    static bool Lock()
+    {
+        var ready = new ManualResetEvent(false);
+        var t = new Thread(delegate()
+        {
+            IntPtr module = GetModuleHandle(null);
+            locked = SetWindowsHookEx(WH_KEYBOARD_LL, keyProc, module, 0) != IntPtr.Zero && SetWindowsHookEx(WH_MOUSE_LL, mouseProc, module, 0) != IntPtr.Zero;
+            ready.Set();
+            if (locked) Application.Run();
+        });
+        t.IsBackground = true;
+        t.Start();
+        ready.WaitOne();
+        if (!locked) finished = true;
+        return locked;
+    }
+
+    // Moves that would leave the game's screen are dropped, and so is any click or scroll outside it
+    static IntPtr OnMouse(int code, IntPtr msg, IntPtr data)
+    {
+        if (code < 0 || finished) return CallNextHookEx(IntPtr.Zero, code, msg, data);
+        int x = Marshal.ReadInt32(data), y = Marshal.ReadInt32(data, 4);
+        if (area.Contains(x, y)) return CallNextHookEx(IntPtr.Zero, code, msg, data);
+        if ((int)msg == WM_MOUSEMOVE) SetCursorPos(Math.Max(area.Left, Math.Min(area.Right - 1, x)), Math.Max(area.Top, Math.Min(area.Bottom - 1, y)));
+        return new IntPtr(1);
+    }
+
     static bool Allowed(int vk) { return (vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9') || (vk >= 0x60 && vk <= 0x69) || vk == VK_SPACE || vk == VK_ESCAPE; }
 
     static IntPtr OnKey(int code, IntPtr msg, IntPtr data)
     {
-        if (code < 0) return CallNextHookEx(IntPtr.Zero, code, msg, data);
+        if (code < 0 || finished) return CallNextHookEx(IntPtr.Zero, code, msg, data);
         var k = (KeyInfo)Marshal.PtrToStructure(data, typeof(KeyInfo));
         if (k.extra == OURS) return CallNextHookEx(IntPtr.Zero, code, msg, data);
         int vk = (int)k.vk;
@@ -105,9 +137,10 @@ static class BabySmash
         if (!press) down.Remove(vk);
         if (vk == VK_ESCAPE) { if (fresh) escSince = DateTime.Now; if (!press) escSince = DateTime.MaxValue; }
         if (Allowed(vk))
-            // a held key must not repeat, but key-ups always go through so nothing gets stuck
-            return press && !fresh ? new IntPtr(1) : CallNextHookEx(IntPtr.Zero, code, msg, data);
-        if (fresh && game != IntPtr.Zero) ThreadPool.QueueUserWorkItem(delegate { keybd_event(VK_F20, 0, 0, OURS); keybd_event(VK_F20, 0, 2, OURS); });
+            // A held key must not repeat, and nothing may be typed into another window (space would pause
+            // a video, say). Key-ups always go through so nothing gets stuck.
+            return press && (!fresh || game == IntPtr.Zero || GetForegroundWindow() != game) ? new IntPtr(1) : CallNextHookEx(IntPtr.Zero, code, msg, data);
+        if (fresh && game != IntPtr.Zero && GetForegroundWindow() == game) ThreadPool.QueueUserWorkItem(delegate { keybd_event(VK_F20, 0, 0, OURS); keybd_event(VK_F20, 0, 2, OURS); });
         return new IntPtr(1);
     }
 
@@ -128,7 +161,7 @@ static class BabySmash
         {
             string v = m.Groups[1].Value;
             if (v == "quit") { app.ExitThread(); return; }
-            if (v != saved) { saved = v; try { File.WriteAllText(settingsFile, v); } catch { } }
+            if (v != saved) { saved = v; ShowCovers(); try { File.WriteAllText(settingsFile, v); } catch { } }
         }
 
         if (GetForegroundWindow() != game)
@@ -140,8 +173,8 @@ static class BabySmash
             if (them != 0 && them != me) AttachThreadInput(me, them, false);
         }
         SetWindowPos(game, TOPMOST, 0, 0, 0, 0, 0x13);       // stay on top, without moving, resizing or activating
-        Rectangle s = Screen.PrimaryScreen.Bounds;
-        var r = new Rect { l = s.Left, t = s.Top, r = s.Right, b = s.Bottom };
+        area = Screen.PrimaryScreen.Bounds;
+        var r = new Rect { l = area.Left, t = area.Top, r = area.Right, b = area.Bottom };
         ClipCursor(ref r);
     }
 
@@ -159,12 +192,18 @@ static class BabySmash
         return found;
     }
 
-    static void CoverOtherScreens()
+    static void ShowCovers()
+    {
+        bool on = saved.Contains("others=cover");
+        foreach (Form c in covers) if (c.Visible != on) c.Visible = on;
+    }
+
+    static void MakeCovers()
     {
         foreach (Screen s in Screen.AllScreens)
         {
             if (s.Primary) continue;
-            new Cover { FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual, Bounds = s.Bounds, BackColor = Color.FromArgb(32, 40, 58), ShowInTaskbar = false, TopMost = true }.Show();
+            covers.Add(new Cover { FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual, Bounds = s.Bounds, BackColor = Color.FromArgb(32, 40, 58), ShowInTaskbar = false, TopMost = true });
         }
     }
     class Cover : Form { protected override bool ShowWithoutActivation { get { return true; } } }
@@ -200,7 +239,7 @@ static class BabySmash
     [StructLayout(LayoutKind.Sequential)] struct KeyFlags { public uint size, flags; }
     [StructLayout(LayoutKind.Sequential)] struct FilterKeys { public uint size, flags, wait, delay, repeat, bounce; }
     [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetWindowsHookEx(int id, HookProc p, IntPtr mod, uint thread);
-    [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr h);
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int code, IntPtr w, IntPtr l);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string n);
     [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
