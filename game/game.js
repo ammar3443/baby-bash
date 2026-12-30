@@ -51,7 +51,7 @@ function say(text, urgent) {
   const speak = (v, retry) => {
     const u = new SpeechSynthesisUtterance(text);
     if (v) { u.voice = v; u.lang = v.lang; }
-    u.rate = .78; u.pitch = 1.18; u.volume = set.sound === 'quiet' ? .75 : 1;      // slow, bright and sing-song
+    u.rate = .78; u.pitch = 1.18; u.volume = set.sound === 'quiet' ? .75 : 1;      // only the plain Windows voice obeys rate; the natural ones ignore it
     u.onerror = e => { if (retry && !/cancel|interrupt/.test(e.error)) { online = false; setTimeout(() => { online = true; }, 60000); speak(plain(), false); } };
     speechSynthesis.speak(u);
   };
@@ -69,14 +69,16 @@ function layout() {
 }
 const SIZE = 2.7;               // calm letter size: height = 140 * SIZE on a 1080 screen
 const room = () => Math.round(6 + 74 * wild() ** 1.6);        // letters allowed at once: six when calm, eighty at full chaos
-const size = () => SIZE * (6 / room()) ** .4;                 // more letters means smaller ones, so they always fill the screen
+const size = () => SIZE * (6 / room()) ** .29;                // more letters means smaller ones, but still big enough to pile up
 const wild = () => set.chaos / 10;  // 0 is calm, 1 is everything at once
 let items = [], stars = [], visitor = null, turn = null, now = 0, latest = null;
 const glyphScale = z => Math.ceil(z * U * dpr * 4) / 4;
 
 function freeSpot() {
   const z = size() * U, mx = 72 * z, top = 88 * z, low = 88 * z + 90 * U * (1 - wild()); let best, far = -1;
-  for (let i = 0; i < 16 + items.length; i++) {
+  // calm letters look for the emptiest spot; the wilder it gets, the less they look and the more they land on each other
+  const tries = Math.max(1, Math.round((16 + items.length) * (1 - wild()) ** 3));
+  for (let i = 0; i < tries; i++) {
     const x = mx + Math.random() * (W - 2 * mx), y = top + Math.random() * (H - top - low);
     const d = Math.min(1e9, ...items.filter(o => !o.bye).map(o => Math.hypot(o.x - x, o.y - y)));
     if (d > far) { far = d; best = [x, y]; }
@@ -87,7 +89,7 @@ let recent = [];
 function add(ch, o = {}) {
   const col = pick(LOOKS[set.look].colors.filter(c => !recent.includes(c))); recent = [col, ...recent].slice(0, 4);
   const [x, y] = o.x === undefined ? freeSpot() : [o.x, o.y];
-  const it = { ch, col, x, y, z: size(), born: now, life: 7, tilt: (Math.random() - .5) * (.22 + .6 * wild()), blink: now + 1 + Math.random() * 3, ...o };
+  const it = { ch, col, x, y, z: size() * (1 + (Math.random() - .5) * .6 * wild()), born: now, life: 7, tilt: (Math.random() - .5) * (.22 + .9 * wild()), blink: now + 1 + Math.random() * 3, ...o };
   items.push(it); latest = it;
   const live = items.filter(i => !i.bye && !i.keep);
   if (live.length > room()) live[0].bye = now;
