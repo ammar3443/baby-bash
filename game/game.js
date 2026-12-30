@@ -5,9 +5,9 @@ const stage = document.getElementById('stage'), ctx = stage.getContext('2d'), me
 const pick = a => a[Math.random() * a.length | 0], clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 /* ---------- settings ---------- */
-const CHOICES = { look: Object.keys(LOOKS), voice: ['off', 'say', 'turns'], sound: ['off', 'quiet', 'normal'], visitors: ['off', 'on'] };
-const set = { look: 'cartoon', voice: 'off', sound: 'quiet', visitors: 'on' };
-for (const [k, v] of new URLSearchParams(location.hash.slice(1))) if (CHOICES[k]?.includes(v)) set[k] = v;
+const CHOICES = { look: Object.keys(LOOKS), voice: ['off', 'say', 'turns'], speaker: ['emma', 'ava', 'ana'], sound: ['off', 'quiet', 'normal'], visitors: ['off', 'on'] };
+const set = { look: 'cartoon', voice: 'off', speaker: 'emma', chaos: 0, sound: 'quiet', visitors: 'on' };
+for (const [k, v] of new URLSearchParams(location.hash.slice(1))) { if (CHOICES[k]?.includes(v)) set[k] = v; if (k === 'chaos') set.chaos = clamp(+v || 0, 0, 10); }
 const publish = () => { document.title = `Baby Smash [${new URLSearchParams(set)}]`; };
 publish();
 
@@ -40,22 +40,23 @@ const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'e
 let voices = [], lastSaid = 0;
 const loadVoices = () => { voices = speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang)); };
 loadVoices(); speechSynthesis.onvoiceschanged = loadVoices;
-function bestVoice() {
-  const order = [...(navigator.onLine ? [/Jenny.*Natural/i, /Aria.*Natural/i, /Natural/i] : []), /Zira/i];
-  for (const r of order) { const v = voices.find(v => r.test(v.name) && (navigator.onLine || v.localService)); if (v) return v; }
-  return voices.find(v => v.localService) || voices[0];
-}
+// Edge's natural voices need internet; without it the plain Windows voice steps in
+let online = true;
+const natural = () => online && navigator.onLine && voices.find(v => new RegExp(`\\b${set.speaker}(Multilingual)? Online.*Natural`, 'i').test(v.name));
+const plain = () => voices.find(v => /Zira/i.test(v.name)) || voices.find(v => v.localService) || voices[0];
 function say(text, urgent) {
-  const now = performance.now();
-  if (set.voice === 'off' || (!urgent && now - lastSaid < 900)) return;
-  lastSaid = now;
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text), v = bestVoice();
-  if (v) { u.voice = v; u.lang = v.lang; }
-  u.rate = .8; u.pitch = 1.1; u.volume = set.sound === 'quiet' ? .7 : 1;
-  speechSynthesis.speak(u);
+  const at = performance.now();
+  if (set.voice === 'off' || (!urgent && at - lastSaid < 900)) return;
+  lastSaid = at; speechSynthesis.cancel();
+  const speak = (v, retry) => {
+    const u = new SpeechSynthesisUtterance(text);
+    if (v) { u.voice = v; u.lang = v.lang; }
+    u.rate = .78; u.pitch = 1.18; u.volume = set.sound === 'quiet' ? .75 : 1;      // slow, bright and sing-song
+    u.onerror = e => { if (retry && !/cancel|interrupt/.test(e.error)) { online = false; setTimeout(() => { online = true; }, 60000); speak(plain(), false); } };
+    speechSynthesis.speak(u);
+  };
+  const best = natural(); speak(best || plain(), !!best);
 }
-const spoken = ch => ch === 'A' ? 'ay' : ch >= '0' && ch <= '9' ? WORDS[ch] : ch;
 
 /* ---------- stage ---------- */
 let W, H, U, dpr, bg, clouds = [];
@@ -66,7 +67,8 @@ function layout() {
   clouds = [[.12, .13, 1.2], [.5, .08, .8], [.8, .24, 1]].map(([x, y, z]) => ({ x: x * W, y: y * H, z: z * 1.5 * U }));
   document.documentElement.style.cursor = Art.cursor(set.look);
 }
-const SIZE = 2.7;               // letter height = 140 * SIZE on a 1080 screen
+const SIZE = 2.2;               // letter height = 140 * SIZE on a 1080 screen
+const wild = () => set.chaos / 10;  // 0 is calm, 1 is everything at once
 let items = [], stars = [], visitor = null, turn = null, now = 0, latest = null;
 const glyphScale = z => Math.ceil(z * U * dpr * 4) / 4;
 
@@ -83,16 +85,17 @@ let recent = [];
 function add(ch, o = {}) {
   const col = pick(LOOKS[set.look].colors.filter(c => !recent.includes(c))); recent = [col, ...recent].slice(0, 4);
   const [x, y] = o.x === undefined ? freeSpot() : [o.x, o.y];
-  const it = { ch, col, x, y, z: SIZE, born: now, life: 7, tilt: (Math.random() - .5) * .22, blink: now + 1 + Math.random() * 3, ...o };
+  const it = { ch, col, x, y, z: SIZE * (1 - .35 * wild()), born: now, life: 7, tilt: (Math.random() - .5) * (.22 + .6 * wild()), blink: now + 1 + Math.random() * 3, ...o };
   items.push(it); latest = it;
   const live = items.filter(i => !i.bye && !i.keep);
-  if (live.length > 6) live[0].bye = now;         // never more than six at once, so it stays calm
+  const room = Math.round(6 + 74 * wild() ** 1.6);  // six at once when calm, eighty at full chaos
+  if (live.length > room) live[0].bye = now;
   return it;
 }
 const clearStage = () => items.forEach(i => { i.bye ||= now; });
 
 function burst(x, y) {
-  if (stars.length > 24) return;
+  if (stars.length > 24 + 60 * wild()) return;
   for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283 + Math.random() * .5; stars.push({ x, y, vx: Math.cos(a) * 230 * U, vy: Math.sin(a) * 230 * U - 90 * U, col: LOOKS[set.look].colors[i], z: .45 + Math.random() * .4, born: now, r: Math.random() * 6 }); }
 }
 
@@ -101,39 +104,44 @@ function startTurn(n) {
   clearStage(); show(n);
   turn = { n, at: now + 1.4, reveal: now + 6 };
 }
-function show(n, x = W * .3) {
+function show(n, x = W * .3, yay) {
   const y = H * .42;
   if (n === 10) { add('1', { x: x - 125 * U, y, life: 9, keep: true, tilt: 0 }); add('0', { x: x + 125 * U, y, life: 9, keep: true, tilt: 0 }); }
-  else add(String(n), { x, y, z: 3.4, life: 9, keep: true, tilt: 0 });
+  else add(String(n), { x, y, z: 3, life: 9, keep: true, tilt: 0 });
   const per = n > 5 ? 5 : n, gap = 92 * U;
   for (let i = 0; i < n; i++) items.push({ ch: 'star', col: LOOKS[set.look].colors[1], plain: true, keep: true, z: .6, born: now + .25 + i * .12, life: 9, tilt: 0, blink: 1e9,
     x: x + ((i % per) - ((i < 5 ? per : n - 5) - 1) / 2) * gap, y: y + (300 + (i / 5 | 0) * 92) * U });
-  say(WORDS[n], true); note(n - 1);
+  say(WORDS[n] + '!' + (yay ? ' Yay!' : ''), true); note(n - 1);
 }
 function finishTurn(byKey) {
   const n = turn.n + 1; turn = null;
-  show(n, W * .7);
+  show(n, W * .7, true);
   if (byKey && n < 10) { items.forEach(i => { if (i.born < now) i.bye ||= now + 2.2; }); turn = { n, at: now + 2.6, reveal: now + 7.5, flip: true }; }
 }
 
 /* ---------- keys and mouse ---------- */
 let queue = [], nextOut = 0, smashes = 0, nextVisit = 14, visitAfter = 18, started = false;
-function smash(ch, spoke) {
+function smash(ch) {
   started = true; smashes++;
   if (turn) {                                      // during a turn other keys only sparkle, so the number stays the focus
     if (ch === String(turn.n + 1) || (turn.n === 9 && ch === '0')) return finishTurn(true);
     if (ch >= '1' && ch <= '9') return startTurn(+ch);
-    if (now > nextOut) { burst(W * (.15 + Math.random() * .7), H * .85); nextOut = now + .5; } return;
+    if (wild() <= .5 && now > nextOut) { burst(W * (.15 + Math.random() * .7), H * .85); nextOut = now + .5; }
+    if (wild() <= .5) return;
   }
   if (set.voice === 'turns' && ch >= '1' && ch <= '9') { queue = []; return startTurn(+ch); }
-  if (queue.length < 2) queue.push(ch);            // a whole-palm smash becomes a few letters, not twenty
+  // calm: a whole-palm smash becomes a few letters. Full chaos: every single key shows up
+  if (wild() === 1 || queue.length < 2 + 20 * wild() ** 2) queue.push(ch);
 }
 function release() {
-  if (!queue.length || now < nextOut) return;
-  const ch = queue.shift(); nextOut = now + (items.filter(i => !i.bye).length < 4 ? .16 : .5);   // nonstop smashing settles to two a second
-  if (items.some(i => i.title)) items.forEach((i, k) => { if (i.title) i.bye ||= now + k * .03; });
-  add(ch); note(ch.length > 1 ? SHAPES.indexOf(ch) : ch.charCodeAt(0));
-  if (!visitor) say(spoken(ch));
+  while (queue.length && now >= nextOut) {
+    const ch = queue.shift(), calm = 1 - wild();
+    nextOut = calm ? now + (items.filter(i => !i.bye).length < 4 ? .16 : .5) * calm ** 1.5 : 0;   // calm settles to two letters a second
+    if (items.some(i => i.title)) items.forEach((i, k) => { if (i.title) i.bye ||= now + k * .03; });
+    const it = add(ch); note(ch.length > 1 ? SHAPES.indexOf(ch) : ch.charCodeAt(0));
+    if (wild() > .6) burst(it.x, it.y);
+    if (!visitor && WORDS[ch]) say(WORDS[ch] + '!');      // only numbers are spoken
+  }
 }
 addEventListener('keydown', e => {
   e.preventDefault();
@@ -189,7 +197,7 @@ function drawVisitor(front) {
     [0, 1, 2, 3, 5].forEach((c, i) => { ctx.strokeStyle = LOOKS[look].colors[c]; ctx.beginPath(); ctx.arc(W / 2, H * .92, (760 - i * 44) * U, Math.PI, Math.PI * (1 + ease(t / 3.5))); ctx.stroke(); });
     ctx.restore(); over = t > 10;
   }
-  if (over) { visitor = null; visitAfter = now + 25; nextVisit = smashes + 14; }
+  if (over) { visitor = null; visitAfter = now + 25 - 19 * wild(); nextVisit = smashes + 14; }
 }
 
 /* ---------- drawing ---------- */
@@ -205,7 +213,7 @@ function drawItem(i) {
     if (now > i.blink + .14) i.blink = now + 2 + Math.random() * 4;
     const t = latest && latest !== i ? latest : null, dx = t ? t.x - i.x : 0, dy = t ? t.y - i.y : 0, d = Math.hypot(dx, dy) || 1;
     ctx.save(); ctx.globalAlpha = a; ctx.translate(i.x, y); ctx.rotate(rot); ctx.scale(z * s * (1 + sq), z * s * (1 - sq)); ctx.translate(-50, -70);
-    Art.face(ctx, i.ch, set.look, now > i.blink, dx / d, dy / d); ctx.restore();
+    Art.face(ctx, i.ch, set.look, now > i.blink, dx / d, dy / d, age < 1.1); ctx.restore();
   }
   return true;
 }
@@ -219,7 +227,7 @@ function drawStars(dt) {
 }
 function drawGhost() {                              // dotted outline of the number that comes next
   if (!turn || now < turn.at) return;
-  const n = turn.n + 1, z = (n === 10 ? 2.4 : 3.4) * U * (1 + Math.sin(now * 2.4) * .02);
+  const n = turn.n + 1, z = (n === 10 ? SIZE : 3) * U * (1 + Math.sin(now * 2.4) * .02);
   ctx.save(); ctx.globalAlpha = Math.min(1, now - turn.at) * .75; ctx.strokeStyle = set.look === 'bedtime' ? '#dfe8f5' : LOOKS[set.look].ink;
   ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.setLineDash([1, 13]);
   String(n).split('').forEach((ch, i, all) => { ctx.save(); ctx.translate(W * .7 + (i - (all.length - 1) / 2) * 250 * U, H * .42); ctx.scale(z, z); ctx.translate(-50, -70); ctx.stroke(new Path2D(Art.glyphOf(ch)[0])); ctx.restore(); });
@@ -229,7 +237,7 @@ function step(dt) {
   now += dt;
   if (turn?.flip && now > turn.at) { const n = turn.n; turn = { n, at: now, reveal: now + 5 }; items.forEach(i => { if (!i.bye) { i.tx = i.x - W * .4; } }); }
   if (turn && now > turn.reveal) finishTurn(false);
-  if (!turn) release();
+  if (!turn || wild() > .5) release();
   if (set.visitors === 'on' && !visitor && !turn && smashes >= nextVisit && now > visitAfter) visit(VISITS[visitNo++ % 4]);
 }
 function draw(dt) {
@@ -253,14 +261,14 @@ function title() {
 
 /* ---------- menu ---------- */
 const HINT = {
-  off: 'Letters and numbers appear without being spoken.',
-  say: 'The game says each letter and number as it pops up.',
-  turns: 'Press 1: the game says "one", leaves about five seconds for "two", then says "two" itself. Letters are spoken too.',
+  off: 'Nothing is spoken.',
+  say: 'Press a number and the game says it.',
+  turns: 'Press 1: the game says "one", leaves about five seconds for "two", then says it too.',
 };
 let idle;
 const stayOpen = () => { clearTimeout(idle); idle = setTimeout(() => { if (!menu.hidden) toggleMenu(); }, 20000); };
 function toggleMenu() {
-  menu.hidden = !menu.hidden; clearTimeout(idle); release_();
+  menu.hidden = !menu.hidden; clearTimeout(idle);
   if (!menu.hidden) { speechSynthesis.cancel(); drawLogo(); refresh(); stayOpen(); }
 }
 menu.addEventListener('pointermove', stayOpen); menu.addEventListener('pointerdown', stayOpen);
@@ -270,30 +278,45 @@ function drawLogo() {
 }
 function buildLooks() {
   for (const id of CHOICES.look) {
-    const b = document.createElement('button'), c = document.createElement('canvas'), s = document.createElement('span'); c.width = 320; c.height = 240;
-    const x = c.getContext('2d'); x.drawImage(Art.background(id, 320, 240), 0, 0);
-    Art.put(x, Art.glyph('B', LOOKS[id].colors[0], 1.25, id), 160, 112, 1.2); x.translate(160, 112); x.scale(1.2, 1.2); x.translate(-50, -70); Art.face(x, 'B', id, false, 0, 0);
+    const b = document.createElement('button'), c = document.createElement('canvas'), s = document.createElement('span'); c.width = 320; c.height = 216;
+    const x = c.getContext('2d'); x.drawImage(Art.background(id, 320, 216), 0, 0);
+    Art.put(x, Art.glyph('B', LOOKS[id].colors[0], 1.25, id), 160, 102, 1.2); x.translate(160, 102); x.scale(1.2, 1.2); x.translate(-50, -70); Art.face(x, 'B', id, false, 0, 0);
     s.textContent = LOOKS[id].name; b.append(c, s); b.dataset.v = id; document.getElementById('looks').append(b);
   }
   document.getElementById('looks').dataset.key = 'look';
 }
 function refresh() {
   menu.querySelectorAll('[data-key]').forEach(g => g.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', set[g.dataset.key] === b.dataset.v)));
-  document.getElementById('voiceHint').textContent = HINT[set.voice];
+  document.getElementById('voiceHint').textContent = HINT[set.voice] + (set.voice !== 'off' && !natural() ? ' The warmer voices need internet, so the plain one is on for now.' : '');
+  document.getElementById('speakers').hidden = set.voice === 'off'; drawChaos();
 }
 menu.addEventListener('click', e => {
   const b = e.target.closest('[data-v]'); if (!b) return;
   const key = b.closest('[data-key]').dataset.key; set[key] = b.dataset.v; publish(); refresh();
   if (key === 'look') { items = []; stars = []; turn = null; layout(); if (!started) title(); draw(0); }
   if (key === 'sound') { audio(); note(4); }
-  if (key === 'voice') { turn = null; say(set.voice === 'turns' ? 'one' : 'hello', true); }
+  if (key === 'voice') turn = null;
+  if (key === 'voice' || key === 'speaker') say('One! Two! Three!', true);
 });
 document.getElementById('back').onclick = toggleMenu;
-// Quit needs a one second press, so a stray baby click cannot close the game
-const quit = document.getElementById('quit'); let holding;
-const release_ = () => { clearTimeout(holding); quit.classList.remove('holding'); };
-quit.addEventListener('pointerdown', e => { quit.setPointerCapture(e.pointerId); quit.classList.add('holding'); holding = setTimeout(() => { document.title = 'Baby Smash [quit]'; window.close(); }, 1000); });
-for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) quit.addEventListener(ev, release_);
+document.getElementById('quit').onclick = () => { document.title = 'Baby Smash [quit]'; window.close(); };
+
+/* The chaos slider: a strip that fills with more and more letters, and a knob whose face shows the mood */
+const chaos = document.getElementById('chaos'), strip = document.getElementById('strip');
+const crowd = []; { let r = 11; const rn = () => (r = r * 16807 % 2147483647) / 2147483647, all = [...'ABCDEFGHJKLMNPRSTUVWXYZ23456789'];
+  for (let x = 0; x < 1; x += .085 - .072 * x ** .6) crowd.push({ x, y: .5 + (rn() - .5) * (.2 + x * .62), ch: all[rn() * all.length | 0], c: rn() * 6 | 0, t: (rn() - .5) * (.2 + x * 1.6), z: .42 + x * .1 }); }
+function drawChaos() {
+  const c = strip.getContext('2d'), w = strip.width, h = strip.height, v = set.chaos / 10, colors = LOOKS.cartoon.colors, knob = 62 + v * (w - 124);
+  c.clearRect(0, 0, w, h);
+  for (const p of crowd) Art.put(c, Art.glyph(p.ch, colors[p.c], .75, 'cartoon'), 30 + p.x * (w - 60), p.y * h, p.z * 1.25, p.t, 1, 1, 30 + p.x * (w - 60) <= knob ? 1 : .22);
+  Art.put(c, Art.glyph('circle', ['#3f7df0', '#2fb5a0', '#ffb81f', '#ff5a4d'][Math.min(3, v * 4 | 0)], 1.25, 'cartoon'), knob, h / 2 + 6, .98, v > .7 ? .14 : 0);
+  c.save(); c.translate(knob, h / 2 - 2); c.scale(1.05, 1.05); c.translate(-50, -62); Art.face(c, 'circle', 'cartoon', v < .15, 0, 0, v > .5); c.restore();
+  document.getElementById('chaosWord').textContent = v === 0 ? 'Calm' : v < .4 ? 'A little lively' : v < .7 ? 'Busy' : v < 1 ? 'Wild' : 'Maximum chaos: every key shows up';
+}
+const setChaos = v => { set.chaos = clamp(v, 0, 10); chaos.value = set.chaos; publish(); drawChaos(); };
+chaos.addEventListener('input', () => setChaos(+chaos.value));
+document.querySelector('.chaos').addEventListener('wheel', e => { e.preventDefault(); setChaos(set.chaos + (e.deltaY < 0 ? 1 : -1)); }, { passive: false });
+chaos.value = set.chaos;
 
 let resizing; addEventListener('resize', () => { clearTimeout(resizing); resizing = setTimeout(() => { items = items.filter(i => !i.title); layout(); if (!started) title(); }, 150); });
 layout(); buildLooks(); refresh(); title(); requestAnimationFrame(frame);

@@ -47,7 +47,7 @@ static class BabySmash
             }
             Directory.CreateDirectory(Path.Combine(folder, "data"));
             if (File.Exists(settingsFile)) saved = File.ReadAllText(settingsFile).Trim();
-            if (!Regex.IsMatch(saved, "^[a-z=&]*$")) saved = "";
+            if (!Regex.IsMatch(saved, "^[a-z0-9=&]*$")) saved = "";
 
             IntPtr hook = IntPtr.Zero;
             var keys = new StickyKeys();
@@ -123,7 +123,7 @@ static class BabySmash
 
         var t = new StringBuilder(400);
         GetWindowText(game, t, t.Capacity);
-        Match m = Regex.Match(t.ToString(), @"^Baby Smash \[([a-z=&]+)\]");
+        Match m = Regex.Match(t.ToString(), @"^Baby Smash \[([a-z0-9=&]+)\]");
         if (m.Success)
         {
             string v = m.Groups[1].Value;

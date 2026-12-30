@@ -3,7 +3,7 @@
 A calm full-screen keyboard-smashing game for toddlers, for Windows.
 
 Press a key and that letter pops up as a chunky cartoon character. Click and stars come out. Now and then a visitor drops by.
-Everything else on the keyboard (Windows key, Alt+Tab, Ctrl, F-keys) is switched off until a grown-up presses Escape and holds **Quit**.
+Everything else on the keyboard (Windows key, Alt+Tab, Ctrl, F-keys) is switched off until a grown-up presses Escape and clicks **Quit**.
 
 ## Build and run
 
