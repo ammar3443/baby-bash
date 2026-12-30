@@ -148,7 +148,8 @@ static class BabySmash
     static void Watch()
     {
         if (edge.HasExited) { app.ExitThread(); return; }
-        // spare way out if the page ever stops responding: hold Escape for ten seconds
+        // Spare way out if the page ever stops responding: hold Escape for ten seconds. A healthy page has
+        // opened its menu long before that, which cancels this, so leaning on the key cannot quit the game.
         if (escSince != DateTime.MaxValue && (DateTime.Now - escSince).TotalSeconds > 10) { app.ExitThread(); return; }
 
         if (game == IntPtr.Zero || !IsWindow(game)) game = FindGame();
@@ -156,10 +157,11 @@ static class BabySmash
 
         var t = new StringBuilder(400);
         GetWindowText(game, t, t.Capacity);
-        Match m = Regex.Match(t.ToString(), @"^Baby Smash \[([a-z0-9=&]+)\]");
+        Match m = Regex.Match(t.ToString(), @"^Baby Smash \[([a-z0-9=&]+)\]( menu)?");
         if (m.Success)
         {
             string v = m.Groups[1].Value;
+            if (m.Groups[2].Success) escSince = DateTime.MaxValue;
             if (v == "quit") { app.ExitThread(); return; }
             if (v != saved) { saved = v; ShowCovers(); try { File.WriteAllText(settingsFile, v); } catch { } }
         }

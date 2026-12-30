@@ -8,7 +8,8 @@ const pick = a => a[Math.random() * a.length | 0], clamp = (v, a, b) => Math.max
 const CHOICES = { look: Object.keys(LOOKS), voice: ['off', 'say', 'turns'], speaker: ['emma', 'ava', 'ana'], sound: ['off', 'quiet', 'normal'], visitors: ['off', 'on'], others: ['show', 'cover'] };
 const set = { look: 'cartoon', voice: 'off', speaker: 'emma', chaos: 0, sound: 'quiet', visitors: 'on', others: 'show' };
 for (const [k, v] of new URLSearchParams(location.hash.slice(1))) { if (CHOICES[k]?.includes(v)) set[k] = v; if (k === 'chaos') set.chaos = clamp(+v || 0, 0, 10); }
-const publish = () => { document.title = `Baby Smash [${new URLSearchParams(set)}]`; };
+// the word after the brackets tells the launcher that the menu is open, so the page is alive and well
+const publish = () => { document.title = `Baby Smash [${new URLSearchParams(set)}]${menu.hidden ? '' : ' menu'}`; };
 publish();
 
 /* ---------- sound: soft marimba notes from one scale, so any smash sounds nice ---------- */
@@ -132,8 +133,12 @@ let queue = [], nextOut = 0, smashes = 0, nextVisit = 14, visitAfter = 18, start
 // starting a turn); after that the voice stays quiet until the keys have been still for a second.
 let lastKey = -9, counted = false;
 const still = () => performance.now() / 1000 - lastKey > 1;
+function begin() {
+  if (!started) fading = setTimeout(() => { if (!hint.classList.contains('holding')) hint.classList.remove('show'); }, 6000);   // read on the first screen, gone soon after play starts
+  started = true;
+}
 function smash(ch) {
-  started = true; smashes++;
+  begin(); smashes++;
   if (still()) counted = false;
   lastKey = performance.now() / 1000;
   const first = !!WORDS[ch] && !counted; if (first) counted = true;
@@ -160,17 +165,34 @@ function release() {
 addEventListener('keydown', e => {
   e.preventDefault();
   if (e.repeat) return;
-  if (e.key === 'Escape') return toggleMenu();
+  if (e.key === 'Escape') {
+    if (!menu.hidden) return toggleMenu();
+    holdEscape();
+    return smash(pick(SHAPES));                      // for a baby, Escape is a key like any other
+  }
   if (!menu.hidden) return;
   smash(/^[a-z0-9]$/i.test(e.key) ? e.key.toUpperCase() : pick(SHAPES));
 });
-addEventListener('keyup', e => e.preventDefault());
+addEventListener('keyup', e => { e.preventDefault(); if (e.key === 'Escape') letGo(); });
+addEventListener('blur', () => letGo());
+
+/* The menu needs Escape held for two seconds. A tap only shows the hint. */
+const hint = document.getElementById('hint'); let holding, fading;
+function holdEscape() {
+  clearTimeout(fading); clearTimeout(holding);
+  hint.classList.add('show', 'holding');
+  holding = setTimeout(() => { letGo(); hint.classList.remove('show'); if (menu.hidden) toggleMenu(); }, 2000);
+}
+function letGo() {
+  clearTimeout(holding); if (!hint.classList.contains('holding')) return;
+  hint.classList.remove('holding'); fading = setTimeout(() => hint.classList.remove('show'), 2500);
+}
 stage.addEventListener('pointerdown', e => {
   if (!menu.hidden) return;
   burst(e.clientX, e.clientY); const n = Math.random() * 5 | 0; tune(n, n + 2); smashes++;
   if (!turn) { clearTitle(); }
 });
-const clearTitle = () => { started = true; items.forEach(i => { if (i.title) i.bye ||= now; }); };
+const clearTitle = () => { begin(); items.forEach(i => { if (i.title) i.bye ||= now; }); };
 for (const ev of ['contextmenu', 'dragstart', 'selectstart']) addEventListener(ev, e => e.preventDefault());
 addEventListener('wheel', e => { if (!e.target.closest?.('.card')) e.preventDefault(); }, { passive: false });
 
@@ -312,12 +334,12 @@ const HINT = {
   turns: 'Press 1: the game says "one", leaves about five seconds for "two", then says it too.',
 };
 let idle;
-const stayOpen = () => { clearTimeout(idle); idle = setTimeout(() => { if (!menu.hidden) toggleMenu(); }, 20000); };
+const stayOpen = (ms = 20000) => { clearTimeout(idle); idle = setTimeout(() => { if (!menu.hidden) toggleMenu(); }, ms); };
 function toggleMenu() {
-  menu.hidden = !menu.hidden; clearTimeout(idle);
-  if (!menu.hidden) { speechSynthesis.cancel(); drawLogo(); refresh(); stayOpen(); }
+  menu.hidden = !menu.hidden; clearTimeout(idle); publish();
+  if (!menu.hidden) { speechSynthesis.cancel(); drawLogo(); refresh(); stayOpen(8000); }     // opened by accident and nobody touches the mouse: back to the game
 }
-menu.addEventListener('pointermove', stayOpen); menu.addEventListener('pointerdown', stayOpen);
+for (const ev of ['pointermove', 'pointerdown']) menu.addEventListener(ev, () => stayOpen());
 function drawLogo() {
   const c = document.getElementById('logo'), x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height);
   [...'BABY SMASH'].forEach((ch, i) => { if (ch === ' ') return; const px = 58 + i * 102.5; Art.put(x, Art.glyph(ch, LOOKS.cartoon.colors[i % 6], 1.25, 'cartoon'), px, 96, 1, i % 2 ? .05 : -.05); });
