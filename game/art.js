@@ -162,6 +162,14 @@ const Art = (() => {
   const glyph = (ch, col, scale, look) => cached([ch, col, scale.toFixed(2), look].join(), () =>
     sprite([{ path: new Path2D(glyphOf(ch)[0]), fill: !!SHAPES[ch], col, hero: true, gloss: GLOSS[ch] }], 100, 140, scale, look));
 
+  // the dotted outline of a number
+  const dotted = (ch, look, scale) => cached(['dotted', ch, look, scale].join(), () => {
+    const pad = 10, c = canvas((100 + pad * 2) * scale, (140 + pad * 2) * scale), x = c.getContext('2d');
+    x.setTransform(scale, 0, 0, scale, pad * scale, pad * scale); x.strokeStyle = look === 'bedtime' ? '#dfe8f5' : LOOKS[look].ink;
+    x.lineWidth = 6; x.lineCap = 'round'; x.setLineDash([1, 13]); x.stroke(new Path2D(glyphOf(ch)[0]));
+    return { img: c, w: 100, h: 140, pad, scale };
+  });
+
   // Eyes and smile, drawn live so they can blink and look around. Units are glyph units.
   function face(ctx, ch, look, blink, lx, ly, wow) {
     const [, x, y] = glyphOf(ch), big = SHAPES[ch] ? 1.35 : 1, ink = LOOKS[look].ink;
@@ -294,5 +302,5 @@ const Art = (() => {
     const s = sprite([part('M8 6L8 60L22 48L32 70L44 64L34 43L52 41Z', LOOKS[look].colors[1], { lw: 6, out: 4, shade: 4 })], 60, 76, .8, look, 8);
     return `url(${s.img.toDataURL()}) 9 9, auto`;
   }
-  return { LOOKS, SHAPES: Object.keys(SHAPES), glyph, glyphOf, face, friend, put, background, cursor };
+  return { LOOKS, SHAPES: Object.keys(SHAPES), glyph, glyphOf, dotted, face, friend, put, background, cursor };
 })();

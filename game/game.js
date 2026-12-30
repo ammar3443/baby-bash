@@ -1,11 +1,13 @@
 // Baby Smash. The Windows program (launcher) opens this page full screen, filters the keyboard,
 // and reads the page title for saved settings and the quit signal.
 const { LOOKS, SHAPES } = Art;
-const stage = document.getElementById('stage'), ctx = stage.getContext('2d'), menu = document.getElementById('menu'), start = document.getElementById('start'), hint = document.getElementById('hint');
-const pick = a => a[Math.random() * a.length | 0], clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-
 // The Windows launcher opens this page from disk; anything else is the website
 const WEB = location.protocol !== 'file:', TOUCH = WEB && matchMedia('(hover: none) and (pointer: coarse)').matches;
+// Where Escape cannot be locked (Firefox, Safari, tablets) it always leaves full screen, so there you hold the corner label for the menu
+const HOLD = TOUCH || (WEB && !navigator.keyboard?.lock);
+const stage = document.getElementById('stage'), ctx = (WEB && !navigator.userAgentData && glContext(stage)) || stage.getContext('2d'), menu = document.getElementById('menu'), start = document.getElementById('start'), hint = document.getElementById('hint');
+const pick = a => a[Math.random() * a.length | 0], clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
 if (!window.speechSynthesis) { window.speechSynthesis = { getVoices: () => [], cancel() {}, speak() {} }; window.SpeechSynthesisUtterance = function () {}; }
 
 /* ---------- settings ---------- */
@@ -142,7 +144,7 @@ let queue = [], nextOut = 0, smashes = 0, nextVisit = 14, visitAfter = 18, start
 let lastKey = -9, counted = false;
 const still = () => performance.now() / 1000 - lastKey > 1;
 function begin() {
-  if (!started && !TOUCH) fading = setTimeout(() => { if (!hint.classList.contains('holding')) hint.classList.remove('show'); }, 6000);   // read on the first screen, gone soon after play starts
+  if (!started && !HOLD) fading = setTimeout(() => { if (!hint.classList.contains('holding')) hint.classList.remove('show'); }, 6000);   // read on the first screen, gone soon after play starts
   started = true;
 }
 function smash(ch) {
@@ -171,7 +173,7 @@ function release() {
   }
 }
 addEventListener('keydown', e => {
-  if (!start.hidden) return;
+  if (!start.hidden) { if (e.key === 'Escape' && !menu.hidden) toggleMenu(); return; }
   e.preventDefault();
   if (e.repeat) return;
   if (e.key === 'Escape') {
@@ -190,11 +192,11 @@ let holding, fading;
 function holdEscape() {
   clearTimeout(fading); clearTimeout(holding);
   hint.classList.add('show', 'holding');
-  holding = setTimeout(() => { letGo(); if (!TOUCH) hint.classList.remove('show'); if (menu.hidden) toggleMenu(); }, 1000);
+  holding = setTimeout(() => { letGo(); if (!HOLD) hint.classList.remove('show'); if (menu.hidden) toggleMenu(); }, 1000);
 }
 function letGo() {
   clearTimeout(holding); if (!hint.classList.contains('holding')) return;
-  hint.classList.remove('holding'); if (!TOUCH) fading = setTimeout(() => hint.classList.remove('show'), 2500);
+  hint.classList.remove('holding'); if (!HOLD) fading = setTimeout(() => hint.classList.remove('show'), 2500);
 }
 stage.addEventListener('pointerdown', e => {
   if (!menu.hidden || !start.hidden) return;
@@ -313,9 +315,8 @@ function drawStars(dt) {
 function drawGhost() {                              // dotted outline of the number that comes next
   if (!turn || now < turn.at) return;
   const n = turn.n + 1, z = (n === 10 ? SIZE : 3.4) * U * (1 + Math.sin(now * 2.4) * .02);
-  ctx.save(); ctx.globalAlpha = Math.min(1, now - turn.at) * .75; ctx.strokeStyle = set.look === 'bedtime' ? '#dfe8f5' : LOOKS[set.look].ink;
-  ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.setLineDash([1, 13]);
-  String(n).split('').forEach((ch, i, all) => { ctx.save(); ctx.translate(W * .7 + (i - (all.length - 1) / 2) * 290 * U, H * .42); ctx.scale(z, z); ctx.translate(-50, -70); ctx.stroke(new Path2D(Art.glyphOf(ch)[0])); ctx.restore(); });
+  ctx.save(); ctx.globalAlpha = Math.min(1, now - turn.at) * .75; 
+  String(n).split('').forEach((ch, i, all) => { Art.put(ctx, Art.dotted(ch, set.look, Math.ceil(z * dpr * 2) / 2), W * .7 + (i - (all.length - 1) / 2) * 290 * U, H * .42, z); });
   ctx.restore();
 }
 function step(dt) {
@@ -331,6 +332,7 @@ function draw(dt) {
   drawVisitor(false); drawGhost();
   items = items.filter(drawItem);
   drawPuffs(); drawVisitor(true); drawStars(dt);
+  ctx.flush?.();
 }
 let last = 0;
 function frame(t) {
@@ -351,9 +353,10 @@ const HINT = {
   turns: 'Press 1: the game says "one", leaves about five seconds for "two", then says it too.',
 };
 let idle;
-const stayOpen = (ms = 20000) => { clearTimeout(idle); idle = setTimeout(() => { if (!menu.hidden) toggleMenu(); }, ms); };
+const stayOpen = (ms = 20000) => { clearTimeout(idle); if (start.hidden) idle = setTimeout(() => { if (!menu.hidden) toggleMenu(); }, ms); };
 function toggleMenu() {
   menu.hidden = !menu.hidden; clearTimeout(idle); publish();
+  document.getElementById('quit').hidden = !start.hidden; document.getElementById('back').textContent = start.hidden ? 'Keep playing' : 'Done';
   if (!menu.hidden) { speechSynthesis.cancel(); drawLogo(); refresh(); stayOpen(8000); }     // opened by accident and nobody touches the mouse: back to the game
 }
 for (const ev of ['pointermove', 'pointerdown']) menu.addEventListener(ev, () => stayOpen());
@@ -417,6 +420,7 @@ if (WEB) {
   start.hidden = false; hint.classList.remove('show');
   document.getElementById('getApp').hidden = !/Windows/.test(navigator.userAgent);
   document.getElementById('startNote').textContent = TOUCH ? 'Every tap brings out a letter.' : navigator.keyboard?.lock ? 'Smash any key. It fills the screen and blocks most shortcuts.' : 'Smash any key. In Chrome or Edge, it can also block most shortcuts.';
+  document.getElementById('settings').onclick = () => toggleMenu();
   document.getElementById('play').onclick = async () => {
     start.hidden = true; hint.classList.add('show'); audio();
     try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await navigator.keyboard?.lock?.(); } catch { }   // iPhones have no full screen; the game still works
@@ -426,7 +430,7 @@ if (WEB) {
     if (!menu.hidden) toggleMenu(); stopPlaying();
   });
   addEventListener('beforeunload', e => { if (start.hidden) e.preventDefault(); });      // a closed tab asks first
-  if (TOUCH) {                                     // no Escape key: hold the label itself
+  if (HOLD) {
     hint.classList.add('touch'); hint.querySelector('span').textContent = 'Hold here for the menu';
     hint.addEventListener('pointerdown', e => { e.preventDefault(); holdEscape(); });
     for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) hint.addEventListener(ev, letGo);
