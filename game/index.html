@@ -4,12 +4,24 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Baby Smash</title>
+<meta name="description" content="A calm keyboard-smashing game for toddlers. Every key brings out a friendly cartoon letter.">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<meta property="og:title" content="Baby Smash">
+<meta property="og:description" content="A calm keyboard-smashing game for toddlers.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <canvas id="stage" aria-label="Baby Smash play area"></canvas>
 
 <div id="hint" class="show"><i></i><span>Hold <kbd>Esc</kbd> for 1 second to open the menu</span></div>
+
+<!-- website only: browsers need a click before they allow full screen and sound -->
+<div id="start" hidden>
+  <button id="play">Play</button>
+  <p id="startNote"></p>
+  <a id="getApp" href="https://github.com/ammar3443/baby-smash/releases/latest">Get the Windows version, which locks the whole keyboard</a>
+</div>
 
 <div id="menu" hidden>
   <div class="card" role="dialog" aria-label="Menu">
