@@ -1,0 +1,225 @@
+// Baby Smash launcher: opens the game full screen in Edge and keeps small hands inside it.
+// Only letters, numbers, space and Escape reach Windows. Every other key is swallowed and
+// turned into a harmless F20, which the game shows as a friendly shape.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Windows.Forms;
+
+[assembly: System.Reflection.AssemblyTitle("Baby Smash")]
+
+static class BabySmash
+{
+    const int WH_KEYBOARD_LL = 13, WM_KEYDOWN = 0x100, WM_SYSKEYDOWN = 0x104;
+    const int VK_ESCAPE = 0x1B, VK_SPACE = 0x20, VK_F20 = 0x83;
+    static readonly IntPtr OURS = new IntPtr(0x42534D);      // marks the F20 presses we send ourselves
+    static readonly IntPtr TOPMOST = new IntPtr(-1);
+
+    static HookProc hookProc = OnKey;                        // kept alive for the whole run
+    static readonly HashSet<int> down = new HashSet<int>();
+    static Process edge;
+    static IntPtr game = IntPtr.Zero;
+    static DateTime started = DateTime.Now, escSince = DateTime.MaxValue;
+    static string folder, settingsFile, saved = "";
+    static ApplicationContext app;
+
+    [STAThread]
+    static void Main()
+    {
+        bool first;
+        using (new Mutex(true, "BabySmashGame", out first))
+        {
+            if (!first) return;
+            SetProcessDPIAware();
+            folder = AppDomain.CurrentDomain.BaseDirectory;
+            settingsFile = Path.Combine(folder, "data", "settings.txt");
+            string page = Path.Combine(folder, "game", "index.html"), exe = FindEdge();
+            if (exe == null || !File.Exists(page))
+            {
+                MessageBox.Show(exe == null ? "Baby Smash needs Microsoft Edge, and it was not found." : "The \"game\" folder must sit next to Baby Smash.exe.", "Baby Smash");
+                return;
+            }
+            Directory.CreateDirectory(Path.Combine(folder, "data"));
+            if (File.Exists(settingsFile)) saved = File.ReadAllText(settingsFile).Trim();
+            if (!Regex.IsMatch(saved, "^[a-z=&]*$")) saved = "";
+
+            IntPtr hook = IntPtr.Zero;
+            var keys = new StickyKeys();
+            try
+            {
+                hook = SetWindowsHookEx(WH_KEYBOARD_LL, hookProc, GetModuleHandle(null), 0);
+                if (hook == IntPtr.Zero) { MessageBox.Show("The keyboard could not be locked, so the game did not start.", "Baby Smash"); return; }
+                keys.Off();
+                CoverOtherScreens();
+                Rectangle s = Screen.PrimaryScreen.Bounds;
+                edge = Process.Start(new ProcessStartInfo(exe,
+                    "--kiosk \"" + new Uri(page).AbsoluteUri + "#" + saved + "\" --edge-kiosk-type=fullscreen --kiosk-idle-timeout-minutes=0" +
+                    " --user-data-dir=\"" + Path.Combine(folder, "data", "edge") + "\" --no-first-run --no-default-browser-check --disable-background-mode" +
+                    " --disable-pinch --overscroll-history-navigation=0 --autoplay-policy=no-user-gesture-required" +
+                    " --window-position=" + s.X + "," + s.Y) { UseShellExecute = false });
+                app = new ApplicationContext();
+                var watch = new System.Windows.Forms.Timer { Interval = 200 };
+                watch.Tick += delegate { Watch(); };
+                watch.Start();
+                Application.Run(app);
+            }
+            finally
+            {
+                if (hook != IntPtr.Zero) UnhookWindowsHookEx(hook);
+                keys.Restore();
+                ClipCursor(IntPtr.Zero);
+                try { if (edge != null && !edge.HasExited) { if (game != IntPtr.Zero) PostMessage(game, 0x10, IntPtr.Zero, IntPtr.Zero); if (!edge.WaitForExit(2500)) edge.Kill(); } } catch { }
+            }
+        }
+    }
+
+    static string FindEdge()
+    {
+        foreach (var v in new[] { "ProgramFiles(x86)", "ProgramFiles", "LocalAppData" })
+        {
+            string root = Environment.GetEnvironmentVariable(v);
+            if (root == null) continue;
+            string p = Path.Combine(root, @"Microsoft\Edge\Application\msedge.exe");
+            if (File.Exists(p)) return p;
+        }
+        return null;
+    }
+
+    // ---- keyboard ----
+    static bool Allowed(int vk) { return (vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9') || (vk >= 0x60 && vk <= 0x69) || vk == VK_SPACE || vk == VK_ESCAPE; }
+
+    static IntPtr OnKey(int code, IntPtr msg, IntPtr data)
+    {
+        if (code < 0) return CallNextHookEx(IntPtr.Zero, code, msg, data);
+        var k = (KeyInfo)Marshal.PtrToStructure(data, typeof(KeyInfo));
+        if (k.extra == OURS) return CallNextHookEx(IntPtr.Zero, code, msg, data);
+        int vk = (int)k.vk;
+        bool press = (int)msg == WM_KEYDOWN || (int)msg == WM_SYSKEYDOWN;
+        bool fresh = press && down.Add(vk);
+        if (!press) down.Remove(vk);
+        if (vk == VK_ESCAPE) { if (fresh) escSince = DateTime.Now; if (!press) escSince = DateTime.MaxValue; }
+        if (Allowed(vk))
+            // a held key must not repeat, but key-ups always go through so nothing gets stuck
+            return press && !fresh ? new IntPtr(1) : CallNextHookEx(IntPtr.Zero, code, msg, data);
+        if (fresh && game != IntPtr.Zero) ThreadPool.QueueUserWorkItem(delegate { keybd_event(VK_F20, 0, 0, OURS); keybd_event(VK_F20, 0, 2, OURS); });
+        return new IntPtr(1);
+    }
+
+    // ---- keep the game in front, save settings, notice Quit ----
+    static void Watch()
+    {
+        if (edge.HasExited) { app.ExitThread(); return; }
+        // spare way out if the page ever stops responding: hold Escape for ten seconds
+        if (escSince != DateTime.MaxValue && (DateTime.Now - escSince).TotalSeconds > 10) { app.ExitThread(); return; }
+
+        if (game == IntPtr.Zero || !IsWindow(game)) game = FindGame();
+        if (game == IntPtr.Zero) { if ((DateTime.Now - started).TotalSeconds > 30) app.ExitThread(); return; }
+
+        var t = new StringBuilder(400);
+        GetWindowText(game, t, t.Capacity);
+        Match m = Regex.Match(t.ToString(), @"^Baby Smash \[([a-z=&]+)\]");
+        if (m.Success)
+        {
+            string v = m.Groups[1].Value;
+            if (v == "quit") { app.ExitThread(); return; }
+            if (v != saved) { saved = v; try { File.WriteAllText(settingsFile, v); } catch { } }
+        }
+
+        if (GetForegroundWindow() != game)
+        {
+            uint pid, me = GetCurrentThreadId(), them = GetWindowThreadProcessId(GetForegroundWindow(), out pid);
+            if (them != 0 && them != me) AttachThreadInput(me, them, true);
+            ShowWindow(game, IsIconic(game) ? 9 : 5);
+            SetForegroundWindow(game);
+            if (them != 0 && them != me) AttachThreadInput(me, them, false);
+        }
+        SetWindowPos(game, TOPMOST, 0, 0, 0, 0, 0x13);       // stay on top, without moving, resizing or activating
+        Rectangle s = Screen.PrimaryScreen.Bounds;
+        var r = new Rect { l = s.Left, t = s.Top, r = s.Right, b = s.Bottom };
+        ClipCursor(ref r);
+    }
+
+    static IntPtr FindGame()
+    {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows(delegate(IntPtr h, IntPtr p)
+        {
+            uint pid; GetWindowThreadProcessId(h, out pid);
+            if (pid != edge.Id || !IsWindowVisible(h)) return true;
+            var t = new StringBuilder(200); GetWindowText(h, t, 200);
+            if (!t.ToString().StartsWith("Baby Smash [")) return true;
+            found = h; return false;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    static void CoverOtherScreens()
+    {
+        foreach (Screen s in Screen.AllScreens)
+        {
+            if (s.Primary) continue;
+            new Cover { FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual, Bounds = s.Bounds, BackColor = Color.FromArgb(32, 40, 58), ShowInTaskbar = false, TopMost = true }.Show();
+        }
+    }
+    class Cover : Form { protected override bool ShowWithoutActivation { get { return true; } } }
+
+    // Five quick Shift presses normally pop up the Sticky Keys window. Those shortcuts are paused
+    // while the game runs and put back afterwards; nothing is saved to the Windows profile.
+    class StickyKeys
+    {
+        KeyFlags sticky = new KeyFlags { size = 8 }, toggle = new KeyFlags { size = 8 };
+        FilterKeys filter = new FilterKeys { size = 24 };
+        bool s, t, f;
+        public void Off()
+        {
+            s = SystemParametersInfo(0x3A, 8, ref sticky, 0); t = SystemParametersInfo(0x34, 8, ref toggle, 0); f = SystemParametersInfo(0x32, 24, ref filter, 0);
+            // only touch the shortcut (4) and its confirmation (8), and leave alone anything the person has switched on
+            if (s && (sticky.flags & 1) == 0) { var x = sticky; x.flags &= ~12u; SystemParametersInfo(0x3B, 8, ref x, 0); }
+            if (t && (toggle.flags & 1) == 0) { var x = toggle; x.flags &= ~12u; SystemParametersInfo(0x35, 8, ref x, 0); }
+            if (f && (filter.flags & 1) == 0) { var x = filter; x.flags &= ~12u; SystemParametersInfo(0x33, 24, ref x, 0); }
+        }
+        public void Restore()
+        {
+            if (s) SystemParametersInfo(0x3B, 8, ref sticky, 0);
+            if (t) SystemParametersInfo(0x35, 8, ref toggle, 0);
+            if (f) SystemParametersInfo(0x33, 24, ref filter, 0);
+        }
+    }
+
+    // ---- Windows calls ----
+    delegate IntPtr HookProc(int code, IntPtr w, IntPtr l);
+    delegate bool EnumProc(IntPtr h, IntPtr p);
+    [StructLayout(LayoutKind.Sequential)] struct KeyInfo { public uint vk, scan, flags, time; public IntPtr extra; }
+    [StructLayout(LayoutKind.Sequential)] struct Rect { public int l, t, r, b; }
+    [StructLayout(LayoutKind.Sequential)] struct KeyFlags { public uint size, flags; }
+    [StructLayout(LayoutKind.Sequential)] struct FilterKeys { public uint size, flags, wait, delay, repeat, bounce; }
+    [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetWindowsHookEx(int id, HookProc p, IntPtr mod, uint thread);
+    [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int code, IntPtr w, IntPtr l);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string n);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, IntPtr extra);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
+    [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int max);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool on);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int ht, uint flags);
+    [DllImport("user32.dll")] static extern bool ClipCursor(ref Rect r);
+    [DllImport("user32.dll")] static extern bool ClipCursor(IntPtr none);
+    [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint a, uint n, ref KeyFlags k, uint save);
+    [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint a, uint n, ref FilterKeys k, uint save);
+}
