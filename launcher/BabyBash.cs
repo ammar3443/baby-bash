@@ -61,11 +61,13 @@ static class BabyBash
                 keys.Off();
                 MakeCovers();
                 ShowCovers();
-                edge = Process.Start(new ProcessStartInfo(exe,
+                var start = new ProcessStartInfo(exe,
                     "--kiosk \"" + new Uri(page).AbsoluteUri + "#" + saved + "\" --edge-kiosk-type=fullscreen --kiosk-idle-timeout-minutes=0" +
                     " --user-data-dir=\"" + Path.Combine(folder, "data", "edge") + "\" --no-first-run --no-default-browser-check --disable-background-mode" +
                     " --disable-pinch --overscroll-history-navigation=0 --autoplay-policy=no-user-gesture-required" +
-                    " --window-position=" + area.X + "," + area.Y) { UseShellExecute = false });
+                    " --window-position=" + area.X + "," + area.Y) { UseShellExecute = false };
+                start.EnvironmentVariables.Remove("__COMPAT_LAYER");   // Windows adds this on a double-click, and it makes Edge restart itself
+                edge = Process.Start(start);
                 app = new ApplicationContext();
                 var watch = new System.Windows.Forms.Timer { Interval = 200 };
                 watch.Tick += delegate { Watch(); };
@@ -147,7 +149,7 @@ static class BabyBash
     // ---- keep the game in front, save settings, notice Quit ----
     static void Watch()
     {
-        if (edge.HasExited) { app.ExitThread(); return; }
+        if (edge.HasExited && !FollowGame()) { app.ExitThread(); return; }
         // Spare way out if the page ever stops responding: hold Escape for ten seconds. A healthy page has
         // opened its menu long before that, which cancels this, so leaning on the key cannot quit the game.
         if (escSince != DateTime.MaxValue && (DateTime.Now - escSince).TotalSeconds > 10) { app.ExitThread(); return; }
@@ -180,15 +182,31 @@ static class BabyBash
         ClipCursor(ref r);
     }
 
+    // Edge can hand the game over to another Edge process and close the one we started. The lock must
+    // stay on then, so look for the game's new window. True while the game is open or may still open.
+    static bool FollowGame()
+    {
+        IntPtr w = FindGame();
+        if (w == IntPtr.Zero) return game == IntPtr.Zero && (DateTime.Now - started).TotalSeconds < 15;
+        uint pid; GetWindowThreadProcessId(w, out pid);
+        try { edge = Process.GetProcessById((int)pid); game = w; return true; } catch (ArgumentException) { return false; }
+    }
+
+    static bool IsEdge(uint pid)
+    {
+        try { using (var p = Process.GetProcessById((int)pid)) return p.ProcessName.ToLowerInvariant() == "msedge"; } catch { return false; }
+    }
+
     static IntPtr FindGame()
     {
         IntPtr found = IntPtr.Zero;
+        bool any = edge.HasExited;
         EnumWindows(delegate(IntPtr h, IntPtr p)
         {
             uint pid; GetWindowThreadProcessId(h, out pid);
-            if (pid != edge.Id || !IsWindowVisible(h)) return true;
+            if ((pid != edge.Id && !any) || !IsWindowVisible(h)) return true;
             var t = new StringBuilder(200); GetWindowText(h, t, 200);
-            if (!t.ToString().StartsWith("Baby Bash [")) return true;
+            if (!t.ToString().StartsWith("Baby Bash [") || (any && !IsEdge(pid))) return true;
             found = h; return false;
         }, IntPtr.Zero);
         return found;
