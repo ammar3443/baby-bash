@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Baby Smash</title>
+<title>Baby Bonk</title>
 <meta name="description" content="A calm keyboard-smashing game for toddlers. Every key brings out a friendly cartoon letter.">
 <link rel="icon" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
-<meta property="og:title" content="Baby Smash">
+<meta property="og:title" content="Baby Bonk">
 <meta property="og:description" content="A calm keyboard-smashing game for toddlers.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<canvas id="stage" aria-label="Baby Smash play area"></canvas>
+<canvas id="stage" aria-label="Baby Bonk play area"></canvas>
 
 <div id="hint" class="show"><i></i><span>Hold <kbd>Esc</kbd> for 1 second to open the menu</span></div>
 
@@ -20,12 +20,12 @@
 <div id="start" hidden>
   <div><button id="play">Play</button> <button id="settings">Settings</button></div>
   <p id="startNote"></p>
-  <a id="getApp" href="https://github.com/ammar3443/baby-smash/releases/latest">Get the Windows version, which locks the whole keyboard</a>
+  <a id="getApp" href="https://github.com/ammar3443/baby-bonk/releases/latest">Get the Windows version, which locks the whole keyboard</a>
 </div>
 
 <div id="menu" hidden>
   <div class="card" role="dialog" aria-label="Menu">
-    <canvas id="logo" width="1040" height="190" role="img" aria-label="Baby Smash"></canvas>
+    <canvas id="logo" width="938" height="190" role="img" aria-label="Baby Bonk"></canvas>
     <div class="chaos">
       <div class="track"><canvas id="strip" width="1360" height="184"></canvas><input id="chaos" type="range" min="0" max="10" step="1" aria-label="Chaos"></div>
       <p><b>Chaos</b><span id="chaosWord"></span></p>

@@ -18,6 +18,8 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      # Browsers keep files for ten minutes. A new address per version stops them mixing old files with new ones.
+      - run: sed -i -E "s/(src|href)=\"([a-z]+\.(js|css))\"/\1=\"\2?v=${GITHUB_SHA::8}\"/" game/index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

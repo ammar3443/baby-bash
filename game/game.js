@@ -1,4 +1,4 @@
-// Baby Smash. The Windows program (launcher) opens this page full screen, filters the keyboard,
+// Baby Bonk. The Windows program (launcher) opens this page full screen, filters the keyboard,
 // and reads the page title for saved settings and the quit signal.
 const { LOOKS, SHAPES } = Art;
 // The Windows launcher opens this page from disk; anything else is the website
@@ -13,12 +13,12 @@ if (!window.speechSynthesis) { window.speechSynthesis = { getVoices: () => [], c
 /* ---------- settings ---------- */
 const CHOICES = { look: Object.keys(LOOKS), voice: ['off', 'say', 'turns'], speaker: ['emma', 'ava', 'ana'], sound: ['off', 'quiet', 'normal'], visitors: ['off', 'on'], others: ['show', 'cover'] };
 const set = { look: 'cartoon', voice: 'off', speaker: 'emma', chaos: 0, sound: 'quiet', visitors: 'on', others: 'show' };
-let stored = ''; try { if (WEB) stored = localStorage.getItem('baby-smash') || ''; } catch { }
+let stored = ''; try { if (WEB) stored = localStorage.getItem('baby-bonk') || ''; } catch { }
 for (const [k, v] of new URLSearchParams(location.hash.slice(1) || stored)) { if (CHOICES[k]?.includes(v)) set[k] = v; if (k === 'chaos') set.chaos = clamp(+v || 0, 0, 10); }
 // the word after the brackets tells the launcher that the menu is open, so the page is alive and well
 const publish = () => {
-  if (WEB) { try { localStorage.setItem('baby-smash', new URLSearchParams(set)); } catch { } return; }
-  document.title = `Baby Smash [${new URLSearchParams(set)}]${menu.hidden ? '' : ' menu'}`;
+  if (WEB) { try { localStorage.setItem('baby-bonk', new URLSearchParams(set)); } catch { } return; }
+  document.title = `Baby Bonk [${new URLSearchParams(set)}]${menu.hidden ? '' : ' menu'}`;
 };
 publish();
 
@@ -341,9 +341,9 @@ function frame(t) {
   requestAnimationFrame(frame);
 }
 function title() {
-  const put = (word, y, z) => [...word].forEach((ch, i) => items.push({ ch, col: LOOKS[set.look].colors[(i + word.length) % 6], z, title: true, keep: true, born: now + .15 + i * .1, life: 1e9, tilt: (i % 2 ? .07 : -.07), blink: now + 2 + i * .7,
+  const put = (word, y, z) => [...word].forEach((ch, i) => items.push({ ch, col: LOOKS[set.look].colors[(i + (word === 'BABY' ? 4 : 1)) % 6], z, title: true, keep: true, born: now + .15 + i * .1, life: 1e9, tilt: (i % 2 ? .07 : -.07), blink: now + 2 + i * .7,
     x: W / 2 + (i - (word.length - 1) / 2) * 122 * z * U, y }));
-  put('BABY', H * .27, 2.4); put('SMASH', H * .64, 2.4);
+  put('BABY', H * .27, 2.4); put('BONK', H * .64, 2.4);
 }
 
 /* ---------- menu ---------- */
@@ -362,7 +362,7 @@ function toggleMenu() {
 for (const ev of ['pointermove', 'pointerdown']) menu.addEventListener(ev, () => stayOpen());
 function drawLogo() {
   const c = document.getElementById('logo'), x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height);
-  [...'BABY SMASH'].forEach((ch, i) => { if (ch === ' ') return; const px = 58 + i * 102.5; Art.put(x, Art.glyph(ch, LOOKS.cartoon.colors[i % 6], 1.25, 'cartoon'), px, 96, 1, i % 2 ? .05 : -.05); });
+  [...'BABY BONK'].forEach((ch, i) => { if (ch === ' ') return; const px = 58 + i * 102.5; Art.put(x, Art.glyph(ch, LOOKS.cartoon.colors[i % 6], 1.25, 'cartoon'), px, 96, 1, i % 2 ? .05 : -.05); });
 }
 function buildLooks() {
   for (const id of CHOICES.look) {
@@ -390,7 +390,7 @@ menu.addEventListener('click', e => {
 document.getElementById('back').onclick = toggleMenu;
 document.getElementById('quit').onclick = () => {
   if (WEB) { toggleMenu(); return stopPlaying(); }
-  document.title = 'Baby Smash [quit]'; window.close(); };
+  document.title = 'Baby Bonk [quit]'; window.close(); };
 
 /* The chaos slider: a strip that fills with more and more letters, and a knob whose face shows the mood */
 const chaos = document.getElementById('chaos'), strip = document.getElementById('strip');
@@ -419,7 +419,7 @@ function stopPlaying() {
 if (WEB) {
   start.hidden = false; hint.classList.remove('show');
   document.getElementById('getApp').hidden = !/Windows/.test(navigator.userAgent);
-  document.getElementById('startNote').textContent = TOUCH ? 'Every tap brings out a letter.' : navigator.keyboard?.lock ? 'Smash any key. It fills the screen and blocks most shortcuts.' : 'Smash any key. In Chrome or Edge, it can also block most shortcuts.';
+  document.getElementById('startNote').textContent = TOUCH ? 'Every tap brings out a letter.' : navigator.keyboard?.lock ? 'Bonk any key. It fills the screen and blocks most shortcuts.' : 'Bonk any key. In Chrome or Edge, it can also block most shortcuts.';
   document.getElementById('settings').onclick = () => toggleMenu();
   document.getElementById('play').onclick = async () => {
     start.hidden = true; hint.classList.add('show'); audio();
