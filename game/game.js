@@ -71,7 +71,7 @@ const SIZE = 2.7;               // calm letter size: height = 140 * SIZE on a 10
 const room = () => Math.round(6 + 74 * wild() ** 1.6);        // letters allowed at once: six when calm, eighty at full chaos
 const size = () => SIZE * (6 / room()) ** .29;                // more letters means smaller ones, but still big enough to pile up
 const wild = () => set.chaos / 10;  // 0 is calm, 1 is everything at once
-let items = [], stars = [], visitor = null, turn = null, now = 0, latest = null;
+let items = [], stars = [], puffs = [], visitor = null, turn = null, now = 0, latest = null;
 const glyphScale = z => Math.ceil(z * U * dpr * 4) / 4;
 
 function freeSpot() {
@@ -86,10 +86,14 @@ function freeSpot() {
   return best;
 }
 let recent = [];
+// About two in three letters pop in and shrink away; the rest do something else
+const ARRIVE = ['drop', 'roll', 'spin'], LEAVE = ['fall', 'burst', 'float'];
+const mostly = (usual, others) => Math.random() < .64 ? usual : pick(others);
 function add(ch, o = {}) {
   const col = pick(LOOKS[set.look].colors.filter(c => !recent.includes(c))); recent = [col, ...recent].slice(0, 4);
   const [x, y] = o.x === undefined ? freeSpot() : [o.x, o.y];
-  const it = { ch, col, x, y, z: size() * (1 + (Math.random() - .5) * .6 * wild()), born: now, life: 7, tilt: (Math.random() - .5) * (.22 + .9 * wild()), blink: now + 1 + Math.random() * 3, ...o };
+  const it = { ch, col, x, y, z: size() * (1 + (Math.random() - .5) * .6 * wild()), born: now, life: 7, tilt: (Math.random() - .5) * (.22 + .9 * wild()), blink: now + 1 + Math.random() * 3,
+    arrive: o.keep ? 'pop' : mostly('pop', ARRIVE), leave: o.keep ? 'shrink' : mostly('shrink', LEAVE), dir: Math.random() < .5 ? -1 : 1, ...o };
   items.push(it); latest = it;
   const live = items.filter(i => !i.bye && !i.keep);
   if (live.length > room()) live[0].bye = now;
@@ -211,19 +215,51 @@ function drawVisitor(front) {
 }
 
 /* ---------- drawing ---------- */
+const bounce = t => { t = clamp(t, 0, 1); const n = 7.5625, d = 2.75; return t < 1 / d ? n * t * t : t < 2 / d ? n * (t -= 1.5 / d) * t + .75 : t < 2.5 / d ? n * (t -= 2.25 / d) * t + .9375 : n * (t -= 2.625 / d) * t + .984375; };
+function puff(x, y, col, z) { if (puffs.length < 12) puffs.push({ x, y, col, z, born: now, turn: Math.random() * 6 }); }
+function drawPuffs() {                              // a few soft dots where a letter popped
+  puffs = puffs.filter(p => {
+    const q = (now - p.born) / .5; if (q >= 1) return false;
+    ctx.fillStyle = p.col; ctx.globalAlpha = 1 - q * q;
+    for (let k = 0; k < 7; k++) { const a = p.turn + k * .898, r = (34 + 62 * (1 - (1 - q) ** 3)) * p.z; ctx.beginPath(); ctx.arc(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r, (k % 2 ? 6 : 9) * p.z * (1 - q), 0, 7); ctx.fill(); }
+    ctx.globalAlpha = 1; return true;
+  });
+}
 function drawItem(i) {
   const age = now - i.born; if (age < 0) return true;
   if (i.tx !== undefined) i.x += (i.tx - i.x) * .08;
   if (!i.bye && !i.title && age > i.life) i.bye = now;
-  let s = 1 - Math.exp(-7 * age) * Math.cos(11 * age), sq = Math.exp(-5 * age) * Math.sin(14 * age) * .16, a = 1, y = i.y + Math.sin(age * 1.5 + i.x) * 7 * U;
-  if (i.bye && now > i.bye) { const q = (now - i.bye) / .7; if (q >= 1) return false; s *= 1 - ease(q); a = 1 - q * q; }
-  const rot = i.tilt + Math.sin(age * 1.2 + i.y) * .025, z = i.z * U;
-  Art.put(ctx, Art.glyph(i.ch, i.col, glyphScale(i.z), set.look), i.x, y, z * s, rot, 1 + sq, 1 - sq, a);
+  const z = i.z * U;
+  let s = 1, sq = 0, a = 1, x = i.x, y = i.y + Math.sin(age * 1.5 + i.x) * 7 * U, rot = i.tilt + Math.sin(age * 1.2 + i.y) * .025, wow = age < 1.1;
+  if (i.arrive === 'drop') {                       // falls in from above and bounces
+    y -= (i.y + 110 * z) * (1 - bounce(age / .9)); sq = age > .33 ? Math.exp(-7 * (age - .33)) * Math.sin(16 * (age - .33)) * .2 : -.06;
+  } else if (i.arrive === 'roll') {                // rolls in from the nearer side
+    const q = (1 - clamp(age / .9, 0, 1)) ** 3, side = i.x < W / 2 ? -1 : 1;
+    x += side * ((side < 0 ? i.x : W - i.x) + 100 * z) * q; rot += side * 7 * q;
+  } else if (i.arrive === 'spin') {                // twirls up from nothing
+    const q = (1 - clamp(age / .7, 0, 1)) ** 3; s = 1 - q; rot += i.dir * 6 * q;
+  } else { s = 1 - Math.exp(-7 * age) * Math.cos(11 * age); sq = Math.exp(-5 * age) * Math.sin(14 * age) * .16; }
+
+  const t = i.bye ? now - i.bye : 0;
+  if (t > 0) {
+    if (i.leave === 'fall') {                      // loses its grip, hangs there wobbling, then drops off the screen
+      const f = Math.max(0, t - .65); wow = true;
+      rot += i.dir * (ease(t / .25) * .22 + Math.sin(t * 15) * .07 * (f ? 0 : 1) + f * 1.3); y += (ease(t / .25) * 16 + f * f * 1900) * U;
+      if (y > H + 110 * z) return false;
+    } else if (i.leave === 'burst') {              // swells up and pops
+      if (t > .28) { puff(x, y, i.col, z); return false; }
+      s *= 1 + ease(t / .28) * .28; rot += Math.sin(t * 60) * .03;
+    } else if (i.leave === 'float') {              // drifts up and away like a balloon
+      y -= (t * 70 + t * t * 170) * U; x += Math.sin(t * 2.2) * i.dir * 45 * U; rot += Math.sin(t * 2.2) * i.dir * .16;
+      if (y < -110 * z) return false;
+    } else { const q = t / .7; if (q >= 1) return false; s *= 1 - ease(q); a = 1 - q * q; }
+  }
+  Art.put(ctx, Art.glyph(i.ch, i.col, glyphScale(i.z), set.look), x, y, z * s, rot, 1 + sq, 1 - sq, a);
   if (!i.plain) {
     if (now > i.blink + .14) i.blink = now + 2 + Math.random() * 4;
-    const t = latest && latest !== i ? latest : null, dx = t ? t.x - i.x : 0, dy = t ? t.y - i.y : 0, d = Math.hypot(dx, dy) || 1;
-    ctx.save(); ctx.globalAlpha = a; ctx.translate(i.x, y); ctx.rotate(rot); ctx.scale(z * s * (1 + sq), z * s * (1 - sq)); ctx.translate(-50, -70);
-    Art.face(ctx, i.ch, set.look, now > i.blink, dx / d, dy / d, age < 1.1); ctx.restore();
+    const to = latest && latest !== i ? latest : null, dx = to ? to.x - x : 0, dy = to ? to.y - y : 0, d = Math.hypot(dx, dy) || 1;
+    ctx.save(); ctx.globalAlpha = a; ctx.translate(x, y); ctx.rotate(rot); ctx.scale(z * s * (1 + sq), z * s * (1 - sq)); ctx.translate(-50, -70);
+    Art.face(ctx, i.ch, set.look, now > i.blink, dx / d, dy / d, wow); ctx.restore();
   }
   return true;
 }
@@ -255,7 +291,7 @@ function draw(dt) {
   for (const c of clouds) { c.x += 7 * U * dt; if (c.x > W + 180 * c.z) c.x = -180 * c.z; Art.put(ctx, Art.friend('cloud', set.look, glyphScale(2)), c.x, c.y, c.z, 0, 1, 1, .9); }
   drawVisitor(false); drawGhost();
   items = items.filter(drawItem);
-  drawVisitor(true); drawStars(dt);
+  drawPuffs(); drawVisitor(true); drawStars(dt);
 }
 let last = 0;
 function frame(t) {
