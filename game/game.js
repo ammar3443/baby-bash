@@ -176,12 +176,12 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => { e.preventDefault(); if (e.key === 'Escape') letGo(); });
 addEventListener('blur', () => letGo());
 
-/* The menu needs Escape held for two seconds. A tap only shows the hint. */
+/* The menu needs Escape held for one second. A tap only shows the hint. */
 const hint = document.getElementById('hint'); let holding, fading;
 function holdEscape() {
   clearTimeout(fading); clearTimeout(holding);
   hint.classList.add('show', 'holding');
-  holding = setTimeout(() => { letGo(); hint.classList.remove('show'); if (menu.hidden) toggleMenu(); }, 2000);
+  holding = setTimeout(() => { letGo(); hint.classList.remove('show'); if (menu.hidden) toggleMenu(); }, 1000);
 }
 function letGo() {
   clearTimeout(holding); if (!hint.classList.contains('holding')) return;
