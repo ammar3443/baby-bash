@@ -1,15 +1,23 @@
 // Baby Smash. The Windows program (launcher) opens this page full screen, filters the keyboard,
 // and reads the page title for saved settings and the quit signal.
 const { LOOKS, SHAPES } = Art;
-const stage = document.getElementById('stage'), ctx = stage.getContext('2d'), menu = document.getElementById('menu');
+const stage = document.getElementById('stage'), ctx = stage.getContext('2d'), menu = document.getElementById('menu'), start = document.getElementById('start'), hint = document.getElementById('hint');
 const pick = a => a[Math.random() * a.length | 0], clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+// The Windows launcher opens this page from disk; anything else is the website
+const WEB = location.protocol !== 'file:', TOUCH = WEB && matchMedia('(hover: none) and (pointer: coarse)').matches;
+if (!window.speechSynthesis) { window.speechSynthesis = { getVoices: () => [], cancel() {}, speak() {} }; window.SpeechSynthesisUtterance = function () {}; }
 
 /* ---------- settings ---------- */
 const CHOICES = { look: Object.keys(LOOKS), voice: ['off', 'say', 'turns'], speaker: ['emma', 'ava', 'ana'], sound: ['off', 'quiet', 'normal'], visitors: ['off', 'on'], others: ['show', 'cover'] };
 const set = { look: 'cartoon', voice: 'off', speaker: 'emma', chaos: 0, sound: 'quiet', visitors: 'on', others: 'show' };
-for (const [k, v] of new URLSearchParams(location.hash.slice(1))) { if (CHOICES[k]?.includes(v)) set[k] = v; if (k === 'chaos') set.chaos = clamp(+v || 0, 0, 10); }
+let stored = ''; try { if (WEB) stored = localStorage.getItem('baby-smash') || ''; } catch { }
+for (const [k, v] of new URLSearchParams(location.hash.slice(1) || stored)) { if (CHOICES[k]?.includes(v)) set[k] = v; if (k === 'chaos') set.chaos = clamp(+v || 0, 0, 10); }
 // the word after the brackets tells the launcher that the menu is open, so the page is alive and well
-const publish = () => { document.title = `Baby Smash [${new URLSearchParams(set)}]${menu.hidden ? '' : ' menu'}`; };
+const publish = () => {
+  if (WEB) { try { localStorage.setItem('baby-smash', new URLSearchParams(set)); } catch { } return; }
+  document.title = `Baby Smash [${new URLSearchParams(set)}]${menu.hidden ? '' : ' menu'}`;
+};
 publish();
 
 /* ---------- sound: soft marimba notes from one scale, so any smash sounds nice ---------- */
@@ -134,7 +142,7 @@ let queue = [], nextOut = 0, smashes = 0, nextVisit = 14, visitAfter = 18, start
 let lastKey = -9, counted = false;
 const still = () => performance.now() / 1000 - lastKey > 1;
 function begin() {
-  if (!started) fading = setTimeout(() => { if (!hint.classList.contains('holding')) hint.classList.remove('show'); }, 6000);   // read on the first screen, gone soon after play starts
+  if (!started && !TOUCH) fading = setTimeout(() => { if (!hint.classList.contains('holding')) hint.classList.remove('show'); }, 6000);   // read on the first screen, gone soon after play starts
   started = true;
 }
 function smash(ch) {
@@ -163,6 +171,7 @@ function release() {
   }
 }
 addEventListener('keydown', e => {
+  if (!start.hidden) return;
   e.preventDefault();
   if (e.repeat) return;
   if (e.key === 'Escape') {
@@ -177,21 +186,29 @@ addEventListener('keyup', e => { e.preventDefault(); if (e.key === 'Escape') let
 addEventListener('blur', () => letGo());
 
 /* The menu needs Escape held for one second. A tap only shows the hint. */
-const hint = document.getElementById('hint'); let holding, fading;
+let holding, fading;
 function holdEscape() {
   clearTimeout(fading); clearTimeout(holding);
   hint.classList.add('show', 'holding');
-  holding = setTimeout(() => { letGo(); hint.classList.remove('show'); if (menu.hidden) toggleMenu(); }, 1000);
+  holding = setTimeout(() => { letGo(); if (!TOUCH) hint.classList.remove('show'); if (menu.hidden) toggleMenu(); }, 1000);
 }
 function letGo() {
   clearTimeout(holding); if (!hint.classList.contains('holding')) return;
-  hint.classList.remove('holding'); fading = setTimeout(() => hint.classList.remove('show'), 2500);
+  hint.classList.remove('holding'); if (!TOUCH) fading = setTimeout(() => hint.classList.remove('show'), 2500);
 }
 stage.addEventListener('pointerdown', e => {
-  if (!menu.hidden) return;
+  if (!menu.hidden || !start.hidden) return;
+  if (e.pointerType === 'touch' && !turn) {        // no keyboard on a tablet, so every tap brings a letter or number
+    begin(); clearTitle(); smashes++;
+    const ch = pick(TAPS); add(ch, { x: e.clientX, y: e.clientY }); note(ch.charCodeAt(0));
+    if (still()) counted = false; lastKey = performance.now() / 1000;
+    if (WORDS[ch] && !counted) { counted = true; if (set.voice === 'turns' && ch >= '1') startTurn(+ch); else say(WORDS[ch] + '!', true); }
+    return;
+  }
   burst(e.clientX, e.clientY); const n = Math.random() * 5 | 0; tune(n, n + 2); smashes++;
   if (!turn) { clearTitle(); }
 });
+const TAPS = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ123456789123456789'];
 const clearTitle = () => { begin(); items.forEach(i => { if (i.title) i.bye ||= now; }); };
 for (const ev of ['contextmenu', 'dragstart', 'selectstart']) addEventListener(ev, e => e.preventDefault());
 addEventListener('wheel', e => { if (!e.target.closest?.('.card')) e.preventDefault(); }, { passive: false });
@@ -355,9 +372,9 @@ function buildLooks() {
 }
 function refresh() {
   menu.querySelectorAll('[data-key]').forEach(g => g.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', set[g.dataset.key] === b.dataset.v)));
-  document.getElementById('voiceHint').textContent = HINT[set.voice] + (set.voice !== 'off' && !natural() ? ' The warmer voices need internet, so the plain one is on for now.' : '');
-  document.getElementById('others').hidden = screen.isExtended === false;      // only matters with a second screen
-  document.getElementById('speakers').hidden = set.voice === 'off'; drawChaos();
+  document.getElementById('voiceHint').textContent = HINT[set.voice] + (set.voice !== 'off' && !natural() ? (WEB ? ' For warmer voices, open this page in Microsoft Edge.' : ' The warmer voices need internet, so the plain one is on for now.') : '');
+  document.getElementById('others').hidden = WEB || screen.isExtended === false;      // only matters with a second screen
+  document.getElementById('speakers').hidden = set.voice === 'off' || (WEB && !natural()); drawChaos();
 }
 menu.addEventListener('click', e => {
   const b = e.target.closest('[data-v]'); if (!b) return;
@@ -368,7 +385,9 @@ menu.addEventListener('click', e => {
   if (key === 'voice' || key === 'speaker') say('One! Two! Three!', true);
 });
 document.getElementById('back').onclick = toggleMenu;
-document.getElementById('quit').onclick = () => { document.title = 'Baby Smash [quit]'; window.close(); };
+document.getElementById('quit').onclick = () => {
+  if (WEB) { toggleMenu(); return stopPlaying(); }
+  document.title = 'Baby Smash [quit]'; window.close(); };
 
 /* The chaos slider: a strip that fills with more and more letters, and a knob whose face shows the mood */
 const chaos = document.getElementById('chaos'), strip = document.getElementById('strip');
@@ -388,4 +407,29 @@ document.querySelector('.chaos').addEventListener('wheel', e => { e.preventDefau
 chaos.value = set.chaos;
 
 let resizing; addEventListener('resize', () => { clearTimeout(resizing); resizing = setTimeout(() => { items = items.filter(i => !i.title); layout(); if (!started) title(); }, 150); });
+/* ---------- website: start screen, full screen, and as much of a keyboard lock as the browser gives ---------- */
+function stopPlaying() {
+  start.hidden = false; hint.classList.remove('show'); speechSynthesis.cancel();
+  items = []; stars = []; queue = []; turn = visitor = null; started = false; title();
+  if (document.fullscreenElement) document.exitFullscreen();
+}
+if (WEB) {
+  start.hidden = false; hint.classList.remove('show');
+  document.getElementById('getApp').hidden = !/Windows/.test(navigator.userAgent);
+  document.getElementById('startNote').textContent = TOUCH ? 'Every tap brings out a letter.' : navigator.keyboard?.lock ? 'Smash any key. It fills the screen and blocks most shortcuts.' : 'Smash any key. In Chrome or Edge, it can also block most shortcuts.';
+  document.getElementById('play').onclick = async () => {
+    start.hidden = true; hint.classList.add('show'); audio();
+    try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await navigator.keyboard?.lock?.(); } catch { }   // iPhones have no full screen; the game still works
+  };
+  addEventListener('fullscreenchange', () => {
+    if (document.fullscreenElement || !start.hidden) return;
+    if (!menu.hidden) toggleMenu(); stopPlaying();
+  });
+  addEventListener('beforeunload', e => { if (start.hidden) e.preventDefault(); });      // a closed tab asks first
+  if (TOUCH) {                                     // no Escape key: hold the label itself
+    hint.classList.add('touch'); hint.querySelector('span').textContent = 'Hold here for the menu';
+    hint.addEventListener('pointerdown', e => { e.preventDefault(); holdEscape(); });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) hint.addEventListener(ev, letGo);
+  }
+}
 layout(); buildLooks(); refresh(); title(); requestAnimationFrame(frame);
