@@ -1,4 +1,4 @@
-// Baby Bonk launcher: opens the game full screen in Edge and keeps small hands inside it.
+// Baby Bash launcher: opens the game full screen in Edge and keeps small hands inside it.
 // Only letters, numbers, space and Escape reach Windows. Every other key is swallowed and
 // turned into a harmless F20, which the game shows as a friendly shape. The mouse cannot leave the
 // game's screen, so something else can safely play on a second one.
@@ -13,9 +13,9 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyTitle("Baby Bonk")]
+[assembly: System.Reflection.AssemblyTitle("Baby Bash")]
 
-static class BabyBonk
+static class BabyBash
 {
     const int WH_KEYBOARD_LL = 13, WH_MOUSE_LL = 14, WM_MOUSEMOVE = 0x200, WM_KEYDOWN = 0x100, WM_SYSKEYDOWN = 0x104;
     const int VK_ESCAPE = 0x1B, VK_SPACE = 0x20, VK_F20 = 0x83;
@@ -37,7 +37,7 @@ static class BabyBonk
     static void Main()
     {
         bool first;
-        using (new Mutex(true, "BabyBonkGame", out first))
+        using (new Mutex(true, "BabyBashGame", out first))
         {
             if (!first) return;
             SetProcessDPIAware();
@@ -46,7 +46,7 @@ static class BabyBonk
             string page = Path.Combine(folder, "game", "index.html"), exe = FindEdge();
             if (exe == null || !File.Exists(page))
             {
-                MessageBox.Show(exe == null ? "Baby Bonk needs Microsoft Edge, and it was not found." : "The \"game\" folder must sit next to Baby Bonk.exe.", "Baby Bonk");
+                MessageBox.Show(exe == null ? "Baby Bash needs Microsoft Edge, and it was not found." : "The \"game\" folder must sit next to Baby Bash.exe.", "Baby Bash");
                 return;
             }
             Directory.CreateDirectory(Path.Combine(folder, "data"));
@@ -57,7 +57,7 @@ static class BabyBonk
             var keys = new StickyKeys();
             try
             {
-                if (!Lock()) { MessageBox.Show("The keyboard could not be locked, so the game did not start.", "Baby Bonk"); return; }
+                if (!Lock()) { MessageBox.Show("The keyboard could not be locked, so the game did not start.", "Baby Bash"); return; }
                 keys.Off();
                 MakeCovers();
                 ShowCovers();
@@ -157,7 +157,7 @@ static class BabyBonk
 
         var t = new StringBuilder(400);
         GetWindowText(game, t, t.Capacity);
-        Match m = Regex.Match(t.ToString(), @"^Baby Bonk \[([a-z0-9=&]+)\]( menu)?");
+        Match m = Regex.Match(t.ToString(), @"^Baby Bash \[([a-z0-9=&]+)\]( menu)?");
         if (m.Success)
         {
             string v = m.Groups[1].Value;
@@ -188,7 +188,7 @@ static class BabyBonk
             uint pid; GetWindowThreadProcessId(h, out pid);
             if (pid != edge.Id || !IsWindowVisible(h)) return true;
             var t = new StringBuilder(200); GetWindowText(h, t, 200);
-            if (!t.ToString().StartsWith("Baby Bonk [")) return true;
+            if (!t.ToString().StartsWith("Baby Bash [")) return true;
             found = h; return false;
         }, IntPtr.Zero);
         return found;
