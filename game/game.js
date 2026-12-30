@@ -5,8 +5,8 @@ const stage = document.getElementById('stage'), ctx = stage.getContext('2d'), me
 const pick = a => a[Math.random() * a.length | 0], clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 /* ---------- settings ---------- */
-const CHOICES = { look: Object.keys(LOOKS), voice: ['off', 'say', 'turns'], speaker: ['emma', 'ava', 'ana'], sound: ['off', 'quiet', 'normal'], visitors: ['off', 'on'] };
-const set = { look: 'cartoon', voice: 'off', speaker: 'emma', chaos: 0, sound: 'quiet', visitors: 'on' };
+const CHOICES = { look: Object.keys(LOOKS), voice: ['off', 'say', 'turns'], speaker: ['emma', 'ava', 'ana'], sound: ['off', 'quiet', 'normal'], visitors: ['off', 'on'], others: ['show', 'cover'] };
+const set = { look: 'cartoon', voice: 'off', speaker: 'emma', chaos: 0, sound: 'quiet', visitors: 'on', others: 'show' };
 for (const [k, v] of new URLSearchParams(location.hash.slice(1))) { if (CHOICES[k]?.includes(v)) set[k] = v; if (k === 'chaos') set.chaos = clamp(+v || 0, 0, 10); }
 const publish = () => { document.title = `Baby Smash [${new URLSearchParams(set)}]`; };
 publish();
@@ -334,6 +334,7 @@ function buildLooks() {
 function refresh() {
   menu.querySelectorAll('[data-key]').forEach(g => g.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', set[g.dataset.key] === b.dataset.v)));
   document.getElementById('voiceHint').textContent = HINT[set.voice] + (set.voice !== 'off' && !natural() ? ' The warmer voices need internet, so the plain one is on for now.' : '');
+  document.getElementById('others').hidden = screen.isExtended === false;      // only matters with a second screen
   document.getElementById('speakers').hidden = set.voice === 'off'; drawChaos();
 }
 menu.addEventListener('click', e => {
